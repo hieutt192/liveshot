@@ -30,6 +30,8 @@ import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.GridLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -155,7 +157,8 @@ class MainActivity : Activity() {
     private fun onCameraFile(file: File, eventId: String) {
         runOnUiThread {
             received++
-            countInfo.text = "📷 Đã nhận $received file từ máy ảnh trong phiên này"
+            countInfo.text = "Đã nhận $received file từ máy ảnh trong phiên này"
+            refreshStats()
         }
         val ext = file.extension.lowercase()
         if (ext != "jpg" && ext != "jpeg") return // file RAW chỉ lưu trên điện thoại
@@ -184,7 +187,11 @@ class MainActivity : Activity() {
 
     private fun showPreview(f: File) {
         val bmp = BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = 2 }) ?: return
-        runOnUiThread { preview.setImageBitmap(bmp) }
+        runOnUiThread {
+            preview.setImageBitmap(bmp)
+            preview.visibility = View.VISIBLE
+            emptyHint.visibility = View.GONE
+        }
     }
 
     // ------------------------------------------------------------------ giao diện
@@ -210,29 +217,29 @@ class MainActivity : Activity() {
         return t
     }
 
-    private fun caption(text: String): TextView {
-        val t = label(11f, true, col(R.color.muted))
+    private fun caption(text: String, color: Int = col(R.color.muted)): TextView {
+        val t = label(11f, true, color)
         t.text = text.uppercase()
-        t.letterSpacing = 0.08f
-        t.setPadding(0, 0, 0, dp(6))
+        t.letterSpacing = 0.1f
+        t.setPadding(0, 0, 0, dp(8))
         return t
     }
 
     private fun card(): LinearLayout {
         val c = LinearLayout(this)
         c.orientation = LinearLayout.VERTICAL
-        c.setPadding(dp(16), dp(14), dp(16), dp(14))
-        c.background = shape(col(R.color.card), 16, col(R.color.line))
+        c.setPadding(dp(16), dp(16), dp(16), dp(16))
+        c.background = shape(col(R.color.card), 20, col(R.color.line))
         return c
     }
 
     private fun cardParams(): LinearLayout.LayoutParams {
         val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-        lp.topMargin = dp(12)
+        lp.topMargin = dp(14)
         return lp
     }
 
-    private enum class Kind { PRIMARY, TONAL, OUTLINE }
+    private enum class Kind { PRIMARY, TONAL, OUTLINE, WHITE, GLASS }
 
     private fun button(text: String, kind: Kind = Kind.TONAL, onClick: () -> Unit): Button {
         val b = Button(this)
@@ -240,22 +247,23 @@ class MainActivity : Activity() {
         b.isAllCaps = false
         b.textSize = 15f
         b.stateListAnimator = null
-        b.minHeight = dp(48)
-        b.minimumHeight = dp(48)
+        b.minHeight = dp(50)
+        b.minimumHeight = dp(50)
         b.setPadding(dp(14), 0, dp(14), 0)
         val (fill, fg, stroke) = when (kind) {
             Kind.PRIMARY -> Triple(col(R.color.primary), Color.WHITE, 0)
-            Kind.TONAL -> Triple(0xFFEEF0FF.toInt(), col(R.color.primary_dark), 0)
+            Kind.TONAL -> Triple(0xFF1F2847.toInt(), col(R.color.primary_soft), 0)
             Kind.OUTLINE -> Triple(Color.TRANSPARENT, col(R.color.text), col(R.color.line))
+            Kind.WHITE -> Triple(Color.WHITE, 0xFF3B2F9E.toInt(), 0)
+            Kind.GLASS -> Triple(0x33FFFFFF, Color.WHITE, 0)
         }
         b.setTextColor(fg)
         b.setTypeface(b.typeface, Typeface.BOLD)
-        val ripple = ColorStateList.valueOf(0x22000000)
-        b.background = RippleDrawable(ripple, shape(fill, 12, stroke), shape(Color.WHITE, 12))
+        b.background = RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), shape(fill, 14, stroke), shape(Color.WHITE, 14))
         return b
     }
 
-    private fun LinearLayout.addButton(b: Button, topDp: Int = 8, weight: Float = 0f) {
+    private fun LinearLayout.addButton(b: Button, topDp: Int = 10, weight: Float = 0f) {
         val lp = if (weight > 0f) LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, weight)
         else LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         lp.topMargin = dp(topDp)
@@ -263,16 +271,27 @@ class MainActivity : Activity() {
     }
 
     private lateinit var camDot: View
+    private lateinit var heroStat: TextView
+    private lateinit var emptyHint: TextView
+    private lateinit var grid: GridLayout
+    private lateinit var gridEmpty: TextView
+    private val pages = ArrayList<View>()
+    private val tabIcons = ArrayList<TextView>()
+    private val tabTexts = ArrayList<TextView>()
 
-    private fun buildUi(): View {
-        val root = LinearLayout(this)
-        root.orientation = LinearLayout.VERTICAL
-        root.setPadding(dp(16), dp(12), dp(16), dp(24))
+    private fun page(content: LinearLayout): ScrollView {
+        content.setPadding(dp(16), dp(8), dp(16), dp(24))
+        val sv = ScrollView(this)
+        sv.isFillViewport = true
+        sv.addView(content)
+        return sv
+    }
 
-        // --- Header: logo + tên + nút cài đặt
+    private fun header(titleText: String, subText: String): View {
         val header = LinearLayout(this)
         header.orientation = LinearLayout.HORIZONTAL
         header.gravity = Gravity.CENTER_VERTICAL
+        header.setPadding(0, dp(8), 0, dp(4))
         val logo = ImageView(this)
         logo.setImageResource(R.drawable.logo_badge)
         header.addView(logo, LinearLayout.LayoutParams(dp(44), dp(44)))
@@ -280,23 +299,47 @@ class MainActivity : Activity() {
         titles.orientation = LinearLayout.VERTICAL
         titles.setPadding(dp(12), 0, 0, 0)
         val title = label(22f, true)
-        title.text = "LiveShot"
+        title.text = titleText
         val sub = label(12f, false, col(R.color.muted))
-        sub.text = "Giao ảnh sự kiện tức thì"
+        sub.text = subText
         titles.addView(title)
         titles.addView(sub)
         header.addView(titles, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        val gear = TextView(this)
-        gear.text = "⚙️"
-        gear.textSize = 20f
-        gear.gravity = Gravity.CENTER
-        gear.background = RippleDrawable(ColorStateList.valueOf(0x22000000), shape(col(R.color.card), 12, col(R.color.line)), shape(Color.WHITE, 12))
-        gear.setOnClickListener { showSettings() }
-        header.addView(gear, LinearLayout.LayoutParams(dp(44), dp(44)))
-        root.addView(header)
+        return header
+    }
 
-        // --- Trạng thái máy ảnh
+    private fun buildUi(): View {
+        pages.clear(); tabIcons.clear(); tabTexts.clear()
+
+        // ================= Trang 1: CHỤP =================
+        val shoot = LinearLayout(this)
+        shoot.orientation = LinearLayout.VERTICAL
+        shoot.addView(header("LiveShot", "Giao ảnh sự kiện tức thì"))
+
+        val hero = LinearLayout(this)
+        hero.orientation = LinearLayout.VERTICAL
+        hero.setPadding(dp(18), dp(18), dp(18), dp(18))
+        hero.background = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(0xFF4F46E5.toInt(), 0xFF7C3AED.toInt(), 0xFFDB2777.toInt())
+        ).apply { cornerRadius = dp(24).toFloat() }
+        hero.addView(caption("Sự kiện đang chụp", 0xCCFFFFFF.toInt()))
+        eventInfo = label(24f, true, Color.WHITE)
+        hero.addView(eventInfo)
+        heroStat = label(13f, false, 0xCCFFFFFF.toInt())
+        heroStat.setPadding(0, dp(2), 0, 0)
+        hero.addView(heroStat)
+        hero.addButton(button("📱  Mã QR cho khách", Kind.WHITE) { showQr() }, 16)
+        val heroRow = LinearLayout(this)
+        heroRow.orientation = LinearLayout.HORIZONTAL
+        heroRow.addButton(button("📋 Đổi sự kiện", Kind.GLASS) { pickEvent() }, 8, 1f)
+        heroRow.addButton(button("➕ Tạo mới", Kind.GLASS) { newEvent() }, 8, 1f)
+        (heroRow.getChildAt(1).layoutParams as LinearLayout.LayoutParams).leftMargin = dp(8)
+        hero.addView(heroRow)
+        shoot.addView(hero, cardParams())
+
         val camCard = card()
+        camCard.addView(caption("Máy ảnh"))
         val camRow = LinearLayout(this)
         camRow.orientation = LinearLayout.HORIZONTAL
         camRow.gravity = Gravity.CENTER_VERTICAL
@@ -305,38 +348,74 @@ class MainActivity : Activity() {
         camRow.addView(camDot, LinearLayout.LayoutParams(dp(10), dp(10)).apply { rightMargin = dp(10) })
         camStatus = label(14f)
         camRow.addView(camStatus, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        camCard.addView(caption("Máy ảnh"))
         camCard.addView(camRow)
-        root.addView(camCard, cardParams())
+        shoot.addView(camCard, cardParams())
 
-        // --- Sự kiện
-        val evCard = card()
-        evCard.addView(caption("Sự kiện hiện tại"))
-        eventInfo = label(18f, true)
-        evCard.addView(eventInfo)
-        val row = LinearLayout(this)
-        row.orientation = LinearLayout.HORIZONTAL
-        row.addButton(button("➕ Sự kiện mới", Kind.PRIMARY) { newEvent() }, 12, 1f)
-        row.addButton(button("📋 Chọn", Kind.OUTLINE) { pickEvent() }, 12, 1f)
-        (row.getChildAt(1).layoutParams as LinearLayout.LayoutParams).leftMargin = dp(8)
-        evCard.addView(row)
-        root.addView(evCard, cardParams())
+        val liveCard = card()
+        liveCard.addView(caption("Ảnh mới nhất"))
+        preview = ImageView(this)
+        preview.adjustViewBounds = true
+        preview.scaleType = ImageView.ScaleType.CENTER_CROP
+        preview.clipToOutline = true
+        preview.visibility = View.GONE
+        preview.outlineProvider = object : android.view.ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: android.graphics.Outline) {
+                outline.setRoundRect(0, 0, view.width, view.height, dp(14).toFloat())
+            }
+        }
+        emptyHint = label(14f, false, col(R.color.muted))
+        emptyHint.text = "Chưa có ảnh nào.\nCắm máy ảnh và bấm chụp, ảnh sẽ hiện ở đây 📷"
+        emptyHint.gravity = Gravity.CENTER
+        emptyHint.setPadding(0, dp(24), 0, dp(24))
+        liveCard.addView(emptyHint)
+        liveCard.addView(preview, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        uploadInfo = label(13f, false, col(R.color.primary_soft))
+        uploadInfo.setPadding(0, dp(10), 0, 0)
+        countInfo = label(12f, false, col(R.color.muted))
+        liveCard.addView(uploadInfo)
+        liveCard.addView(countInfo)
+        shoot.addView(liveCard, cardParams())
+        pages.add(page(shoot))
 
-        // --- Hành động
+        // ================= Trang 2: ẢNH =================
+        val photos = LinearLayout(this)
+        photos.orientation = LinearLayout.VERTICAL
+        photos.addView(header("Ảnh", "Chia sẻ & chọn ảnh"))
+
         val actCard = card()
         actCard.addView(caption("Chia sẻ & xuất ảnh"))
-        actCard.addButton(button("📱 Mã QR cho khách") { showQr() }, 0)
+        actCard.addButton(button("📱 Mã QR cho khách", Kind.PRIMARY) { showQr() }, 0)
         actCard.addButton(button("💌 Gửi link chọn ảnh cho dâu rể") { shareClientLink() })
         actCard.addButton(button("📂 Xuất RAW ảnh dâu rể đã chọn") { exportRaw() })
-        root.addView(actCard, cardParams())
+        photos.addView(actCard, cardParams())
 
-        // --- Tuỳ chỉnh ảnh
+        val gridCard = card()
+        gridCard.addView(caption("Ảnh đã chụp trong sự kiện"))
+        gridEmpty = label(14f, false, col(R.color.muted))
+        gridEmpty.text = "Chưa có ảnh"
+        gridEmpty.gravity = Gravity.CENTER
+        gridEmpty.setPadding(0, dp(20), 0, dp(20))
+        gridCard.addView(gridEmpty)
+        grid = GridLayout(this)
+        grid.columnCount = 3
+        gridCard.addView(grid)
+        photos.addView(gridCard, cardParams())
+        pages.add(page(photos))
+
+        // ================= Trang 3: CÀI ĐẶT =================
+        val set = LinearLayout(this)
+        set.orientation = LinearLayout.VERTICAL
+        set.addView(header("Cài đặt", "Tuỳ chỉnh ảnh & kết nối"))
+
         val optCard = card()
         optCard.addView(caption("Ảnh gửi khách"))
+        val presetLabel = label(13f, false, col(R.color.muted))
+        presetLabel.text = "Preset màu"
+        optCard.addView(presetLabel)
         val spinner = Spinner(this)
         spinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, ImageProc.PRESETS.map { it.name })
         spinner.setSelection((Store.get(this, "preset").toIntOrNull() ?: 1).coerceIn(0, ImageProc.PRESETS.size - 1))
-        spinner.background = shape(0xFFF9FAFB.toInt(), 10, col(R.color.line))
+        spinner.background = shape(col(R.color.field), 12, col(R.color.line))
         spinner.setPadding(dp(8), 0, dp(8), 0)
         spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
@@ -344,41 +423,143 @@ class MainActivity : Activity() {
             }
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
-        val presetLabel = label(13f, false, col(R.color.muted))
-        presetLabel.text = "Preset màu"
-        optCard.addView(presetLabel)
-        optCard.addView(spinner, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(4) })
+        optCard.addView(spinner, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(6) })
         val auto = CheckBox(this)
         auto.text = "Tự cân sáng"
+        auto.setTextColor(col(R.color.text))
         auto.isChecked = Store.get(this, "auto") != "0"
         auto.setOnCheckedChangeListener { _, checked -> Store.put(this@MainActivity, "auto" to if (checked) "1" else "0") }
-        optCard.addView(auto, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
-        root.addView(optCard, cardParams())
+        optCard.addView(auto, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+        set.addView(optCard, cardParams())
 
-        // --- Trực tiếp
-        val liveCard = card()
-        liveCard.addView(caption("Trực tiếp"))
-        uploadInfo = label(14f)
-        countInfo = label(13f, false, col(R.color.muted))
-        liveCard.addView(uploadInfo)
-        liveCard.addView(countInfo)
-        preview = ImageView(this)
-        preview.adjustViewBounds = true
-        preview.scaleType = ImageView.ScaleType.CENTER_CROP
-        preview.clipToOutline = true
-        preview.background = shape(0xFFF3F4F6.toInt(), 12)
-        preview.outlineProvider = object : android.view.ViewOutlineProvider() {
-            override fun getOutline(view: View, outline: android.graphics.Outline) {
-                outline.setRoundRect(0, 0, view.width, view.height, dp(12).toFloat())
-            }
+        val accCard = card()
+        accCard.addView(caption("Kết nối"))
+        val accHint = label(13f, false, col(R.color.muted))
+        accHint.text = "Supabase URL, khoá API, Web URL, email và mật khẩu đăng nhập."
+        accCard.addView(accHint)
+        accCard.addButton(button("🔑 Cài đặt tài khoản & máy chủ", Kind.PRIMARY) { showSettings() }, 12)
+        set.addView(accCard, cardParams())
+
+        val about = label(12f, false, col(R.color.muted))
+        about.text = "LiveShot v0.1"
+        about.gravity = Gravity.CENTER
+        about.setPadding(0, dp(20), 0, 0)
+        set.addView(about)
+        pages.add(page(set))
+
+        // ================= Khung + thanh điều hướng dưới =================
+        val frame = FrameLayout(this)
+        for (pg in pages) frame.addView(pg, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+
+        val nav = LinearLayout(this)
+        nav.orientation = LinearLayout.HORIZONTAL
+        nav.setBackgroundColor(col(R.color.card))
+        val names = listOf("📸" to "Chụp", "🖼️" to "Ảnh", "⚙️" to "Cài đặt")
+        names.forEachIndexed { i, (icon, name) ->
+            val tab = LinearLayout(this)
+            tab.orientation = LinearLayout.VERTICAL
+            tab.gravity = Gravity.CENTER
+            tab.setPadding(0, dp(8), 0, dp(8))
+            tab.background = RippleDrawable(ColorStateList.valueOf(0x22FFFFFF), null, shape(Color.WHITE, 0))
+            val ic = TextView(this)
+            ic.text = icon
+            ic.textSize = 20f
+            ic.gravity = Gravity.CENTER
+            val tx = label(11f, true, col(R.color.muted))
+            tx.text = name
+            tx.gravity = Gravity.CENTER
+            tab.addView(ic)
+            tab.addView(tx)
+            tab.setOnClickListener { selectTab(i) }
+            tabIcons.add(ic)
+            tabTexts.add(tx)
+            nav.addView(tab, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }
-        liveCard.addView(preview, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
-        root.addView(liveCard, cardParams())
 
-        val scroll = ScrollView(this)
-        scroll.isFillViewport = true
-        scroll.addView(root)
-        return scroll
+        val line = View(this)
+        line.setBackgroundColor(col(R.color.line))
+
+        val root = LinearLayout(this)
+        root.orientation = LinearLayout.VERTICAL
+        root.addView(frame, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(line, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)))
+        root.addView(nav, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        selectTab(0)
+        return root
+    }
+
+    private var currentTab = 0
+
+    private fun selectTab(i: Int) {
+        currentTab = i
+        pages.forEachIndexed { idx, v -> v.visibility = if (idx == i) View.VISIBLE else View.GONE }
+        tabTexts.forEachIndexed { idx, t ->
+            t.setTextColor(if (idx == i) col(R.color.primary_soft) else col(R.color.muted))
+            tabIcons[idx].alpha = if (idx == i) 1f else 0.55f
+        }
+        if (i == 1) loadGrid()
+    }
+
+    /** Lưới ảnh đã chụp (JPG gốc trên điện thoại) của sự kiện hiện tại. */
+    private fun loadGrid() {
+        val id = Store.eventId(this)
+        val size = (resources.displayMetrics.widthPixels - dp(32 + 32 + 12)) / 3
+        Thread {
+            val files = if (id.isEmpty()) emptyList() else
+                (Store.originalsDir(this, id).listFiles()?.toList() ?: emptyList())
+                    .filter { it.extension.lowercase() == "jpg" || it.extension.lowercase() == "jpeg" }
+                    .sortedByDescending { it.lastModified() }
+                    .take(60)
+            val thumbs = files.mapNotNull { f ->
+                val b = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(f.path, b)
+                if (b.outWidth <= 0) return@mapNotNull null
+                var sample = 1
+                while (b.outWidth / (sample * 2) >= size * 2) sample *= 2
+                val bmp = BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = sample })
+                if (bmp == null) null else f to bmp
+            }
+            runOnUiThread {
+                grid.removeAllViews()
+                gridEmpty.visibility = if (thumbs.isEmpty()) View.VISIBLE else View.GONE
+                for ((f, bmp) in thumbs) {
+                    val iv = ImageView(this)
+                    iv.setImageBitmap(bmp)
+                    iv.scaleType = ImageView.ScaleType.CENTER_CROP
+                    iv.clipToOutline = true
+                    iv.outlineProvider = object : android.view.ViewOutlineProvider() {
+                        override fun getOutline(view: View, outline: android.graphics.Outline) {
+                            outline.setRoundRect(0, 0, view.width, view.height, dp(10).toFloat())
+                        }
+                    }
+                    iv.setOnClickListener { showFull(f) }
+                    val lp = GridLayout.LayoutParams()
+                    lp.width = size
+                    lp.height = size
+                    lp.setMargins(dp(2), dp(2), dp(2), dp(2))
+                    grid.addView(iv, lp)
+                }
+            }
+        }.start()
+    }
+
+    private fun showFull(f: File) {
+        val bmp = BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = 4 }) ?: return
+        val iv = ImageView(this)
+        iv.setImageBitmap(bmp)
+        iv.adjustViewBounds = true
+        AlertDialog.Builder(this).setView(iv).setPositiveButton("Đóng", null).show()
+    }
+
+    private fun refreshStats() {
+        val id = Store.eventId(this)
+        if (id.isEmpty()) {
+            heroStat.text = "Bấm “Tạo mới” hoặc “Đổi sự kiện” để bắt đầu"
+            return
+        }
+        val n = Store.originalsDir(this, id).listFiles()
+            ?.count { it.extension.lowercase() == "jpg" || it.extension.lowercase() == "jpeg" } ?: 0
+        heroStat.text = "📷 $n ảnh đã chụp"
     }
 
     private fun setCam(s: String) = runOnUiThread {
@@ -407,11 +588,11 @@ class MainActivity : Activity() {
         val id = Store.eventId(this)
         if (id.isEmpty()) {
             eventInfo.text = "Chưa chọn sự kiện"
-            eventInfo.setTextColor(col(R.color.warn))
         } else {
             eventInfo.text = Store.get(this, "event_name")
-            eventInfo.setTextColor(col(R.color.text))
         }
+        refreshStats()
+        if (currentTab == 1) loadGrid()
     }
 
     private fun saveEvent(o: JSONObject) {

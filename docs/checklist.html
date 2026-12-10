@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LiveShot – Checklist & Lịch sử build</title>
+<style>
+  :root{--bg:#f3f4f8;--card:#fff;--text:#111827;--muted:#6b7280;--line:#e5e7eb;--primary:#4f46e5;
+        --ok:#16a34a;--warn:#f59e0b;--todo:#9ca3af;--bad:#dc2626}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  .wrap{max-width:860px;margin:0 auto;padding:24px 16px 64px}
+  h1{margin:0;font-size:26px} .sub{color:var(--muted);margin:4px 0 20px}
+  .bar{height:10px;background:var(--line);border-radius:99px;overflow:hidden;margin:8px 0 4px}
+  .bar>i{display:block;height:100%;background:var(--ok);width:0;transition:width .3s}
+  .stats{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 4px}
+  .pill{font-size:12px;font-weight:600;padding:3px 10px;border-radius:99px;background:#fff;border:1px solid var(--line)}
+  .filters{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0}
+  .filters button{border:1px solid var(--line);background:#fff;border-radius:99px;padding:6px 14px;cursor:pointer;font:inherit;font-size:13px}
+  .filters button.on{background:var(--primary);border-color:var(--primary);color:#fff}
+  section{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 18px;margin-top:14px}
+  section h2{margin:0 0 8px;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  ul{list-style:none;margin:0;padding:0}
+  li.item{display:flex;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+  li.item:first-child{border-top:0}
+  .ic{flex:none;width:22px;height:22px;border-radius:7px;display:grid;place-items:center;color:#fff;font-size:13px;margin-top:2px}
+  .done .ic{background:var(--ok)} .test .ic{background:var(--warn)} .todo .ic{background:var(--todo)}
+  .t{font-weight:600} .d{color:var(--muted);font-size:13.5px}
+  .tag{font-size:11px;font-weight:600;border-radius:6px;padding:1px 7px;margin-left:6px;vertical-align:middle;background:#eef0ff;color:#3b2f9e}
+  .tag.test{background:#fef3c7;color:#92400e}
+  .ver{border-top:1px solid var(--line);padding:12px 0}
+  .ver:first-of-type{border-top:0}
+  .ver h3{margin:0;font-size:16px} .ver h3 small{color:var(--muted);font-weight:400;margin-left:6px}
+  .ver ul{margin-top:6px;padding-left:18px;list-style:disc} .ver li{margin:2px 0}
+  code{background:#f3f4f6;padding:1px 6px;border-radius:5px;font-size:13px}
+  .help{font-size:13px;color:var(--muted)}
+  @media print{.filters{display:none}body{background:#fff}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>📸 LiveShot – Checklist</h1>
+  <div class="sub">Danh sách tính năng và lịch sử mỗi lần build. Cập nhật lần cuối: <b id="updated"></b></div>
+
+  <div class="bar"><i id="barfill"></i></div>
+  <div class="stats" id="stats"></div>
+
+  <div class="filters" id="filters"></div>
+  <div id="features"></div>
+
+  <section>
+    <h2>🛠 Lịch sử build</h2>
+    <div id="builds"></div>
+  </section>
+
+  <p class="help">Cách cập nhật: sửa hai mảng <code>FEATURES</code> và <code>BUILDS</code> ở đầu thẻ &lt;script&gt; trong file này (hoặc nhờ Claude thêm giúp).
+  Trạng thái: <code>done</code> = đã xong · <code>test</code> = đã code, chưa thử thực tế · <code>todo</code> = chưa làm.</p>
+</div>
+
+<script>
+/* ===================== DỮ LIỆU: CHỈ CẦN SỬA PHẦN NÀY ===================== */
+const UPDATED = "2026-12-10";
+
+// status: "done" | "test" | "todo"
+const FEATURES = [
+  { group: "📱 App Android", items: [
+    { s: "test", t: "Kết nối Sony a6500 qua USB OTG (PTP, PC Remote)", d: "Tự hỏi mở LiveShot khi cắm cáp. Chưa thử trên máy thật." },
+    { s: "test", t: "Tự kéo ảnh mới từ máy ảnh về điện thoại", d: "Lưu bản gốc JPG + ARW trên điện thoại." },
+    { s: "done", t: "Xử lý ảnh: thu về 2048px, xoay, áp preset màu", d: "Có tuỳ chọn Tự cân sáng." },
+    { s: "done", t: "Hàng chờ gửi ảnh, tự thử lại khi mất mạng" },
+    { s: "done", t: "Tạo / chọn sự kiện" },
+    { s: "done", t: "Mã QR cho khách + chia sẻ link" },
+    { s: "done", t: "Gửi link chọn ảnh cho dâu rể (Zalo/Messenger…)" },
+    { s: "done", t: "Xuất RAW (.ARW) ảnh được chọn + file danh-sach-anh-chon.txt", d: "Chép vào Download/LiveShot/<tên sự kiện>/" },
+    { s: "done", t: "Giữ màn hình luôn sáng khi chụp" },
+    { s: "done", t: "Màn hình Cài đặt (Supabase, Web URL, đăng nhập)" },
+    { s: "done", t: "Icon app (adaptive + themed icon Android 13+)", d: "Từ bản app(update)" },
+    { s: "done", t: "Giao diện dạng card, chấm trạng thái máy ảnh màu", d: "Từ bản app(update)" },
+    { s: "test", t: "Giao diện tối hiện đại: thẻ sự kiện gradient, thanh điều hướng dưới (Chụp / Ảnh / Cài đặt), lưới ảnh đã chụp", d: "Chưa build thử, cần kiểm tra qua GitHub Actions." },
+  ]},
+  { group: "🌐 Trang web", items: [
+    { s: "done", t: "Trang khách (g.html): xem ảnh, tự cập nhật, tải ảnh", d: "Không cần cài app hay đăng nhập." },
+    { s: "done", t: "Trang dâu rể (pick.html): thả tim, ghi chú, gửi lựa chọn" },
+    { s: "done", t: "Tự deploy lên GitHub Pages bằng GitHub Actions" },
+  ]},
+  { group: "☁️ Hạ tầng", items: [
+    { s: "done", t: "Supabase: bảng, phân quyền, hàm, kho ảnh (schema.sql)" },
+    { s: "done", t: "GitHub Actions tự build APK" },
+    { s: "done", t: "Khoá ký cố định để cài đè bản mới không cần gỡ app" },
+    { s: "done", t: "README có hướng dẫn cài đặt & sử dụng" },
+  ]},
+  { group: "🚧 Kế hoạch / chưa làm", items: [
+    { s: "todo", t: "Tìm ảnh bằng selfie" },
+    { s: "todo", t: "Gắn logo studio lên ảnh" },
+    { s: "todo", t: "Album có PIN" },
+    { s: "todo", t: "Đồng bộ giao diện cho các dialog (cài đặt, QR, chọn sự kiện)" },
+    { s: "todo", t: "Thử thực tế với a6500 và sửa lỗi kết nối nếu có" },
+  ]},
+];
+
+// Thêm bản mới lên ĐẦU mảng.
+const BUILDS = [
+  { version: "0.1", code: 1, date: "2026-12-10", commit: "pending", title: "Giao diện tối hiện đại",
+    notes: ["Chế độ tối, thẻ sự kiện gradient", "Thanh điều hướng dưới: Chụp / Ảnh / Cài đặt", "Lưới ảnh đã chụp, bấm để xem lớn", "Chưa build thử cục bộ"] },
+  { version: "0.1", code: 1, date: "2026-12-10", commit: "fc0d57b", title: "Icon + giao diện mới",
+    notes: ["Thêm icon app (adaptive, themed icon)", "Giao diện card bo góc, bỏ thanh tiêu đề đen", "Chấm màu trạng thái máy ảnh", "Chưa build thử cục bộ, cần kiểm tra qua GitHub Actions"] },
+  { version: "0.1", code: 1, date: "2026-12-10", commit: "757042f", title: "Bản đầu tiên",
+    notes: ["Kết nối a6500, nhận ảnh, xử lý & gửi lên Supabase", "Trang khách + trang chọn ảnh cho dâu rể", "Xuất RAW ảnh được chọn"] },
+];
+/* ========================================================================= */
+
+const ICON = { done: "✓", test: "!", todo: "·" };
+const LABEL = { done: "Đã xong", test: "Chưa thử thực tế", todo: "Chưa làm" };
+let filter = "all";
+
+function esc(s){ return String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+
+function render(){
+  document.getElementById("updated").textContent = UPDATED;
+  const all = FEATURES.flatMap(g => g.items);
+  const n = k => all.filter(i => i.s === k).length;
+  const pct = Math.round((n("done") / all.length) * 100);
+  document.getElementById("barfill").style.width = pct + "%";
+  document.getElementById("stats").innerHTML =
+    `<span class="pill">Hoàn thành ${pct}%</span>` +
+    `<span class="pill" style="color:var(--ok)">✓ ${n("done")} xong</span>` +
+    `<span class="pill" style="color:#b45309">! ${n("test")} chưa thử thực tế</span>` +
+    `<span class="pill" style="color:var(--muted)">· ${n("todo")} chưa làm</span>`;
+
+  document.getElementById("filters").innerHTML = [["all","Tất cả"],["done","Đã xong"],["test","Chưa thử"],["todo","Chưa làm"]]
+    .map(([k,l]) => `<button class="${filter===k?"on":""}" data-k="${k}">${l}</button>`).join("");
+  document.querySelectorAll("#filters button").forEach(b => b.onclick = () => { filter = b.dataset.k; render(); });
+
+  document.getElementById("features").innerHTML = FEATURES.map(g => {
+    const items = g.items.filter(i => filter === "all" || i.s === filter);
+    if (!items.length) return "";
+    return `<section><h2>${esc(g.group)}</h2><ul>` + items.map(i =>
+      `<li class="item ${i.s}"><span class="ic">${ICON[i.s]}</span><div>
+        <div class="t">${esc(i.t)}${i.s==="test"?'<span class="tag test">'+LABEL.test+'</span>':""}</div>
+        ${i.d?`<div class="d">${esc(i.d)}</div>`:""}</div></li>`).join("") + `</ul></section>`;
+  }).join("");
+
+  document.getElementById("builds").innerHTML = BUILDS.map(b =>
+    `<div class="ver"><h3>v${esc(b.version)} <small>versionCode ${b.code} · ${esc(b.date)} · <code>${esc(b.commit)}</code></small></h3>
+      <div>${esc(b.title)}</div><ul>${b.notes.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>`).join("");
+}
+render();
+</script>
+</body>
+</html>
