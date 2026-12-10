@@ -76,7 +76,11 @@ const FEATURES = [
     { s: "done", t: "Màn hình Cài đặt (Supabase, Web URL, đăng nhập)" },
     { s: "done", t: "Icon app (adaptive + themed icon Android 13+)", d: "Từ bản app(update)" },
     { s: "done", t: "Giao diện dạng card, chấm trạng thái máy ảnh màu", d: "Từ bản app(update)" },
-    { s: "test", t: "Giao diện tối hiện đại: thẻ sự kiện gradient, thanh điều hướng dưới (Chụp / Ảnh / Cài đặt), lưới ảnh đã chụp", d: "Chưa build thử, cần kiểm tra qua GitHub Actions." },
+    { s: "test", t: "Giao diện tối hiện đại, bố cục 3 tab (Chụp / Ảnh / Cài đặt)", d: "Thanh điều hướng dưới cùng, bo góc lớn. Chưa build thử, cần kiểm tra qua GitHub Actions." },
+    { s: "test", t: "Tab Chụp: thẻ sự kiện gradient, số ảnh đã chụp, nút QR, đổi / tạo sự kiện" },
+    { s: "test", t: "Tab Chụp: chấm màu trạng thái máy ảnh, ảnh mới nhất, trạng thái gửi, màn hình trống khi chưa có ảnh" },
+    { s: "test", t: "Tab Ảnh: lưới ảnh đã chụp (60 ảnh mới nhất), bấm để xem lớn", d: "Kèm nút QR, gửi link dâu rể, xuất RAW." },
+    { s: "test", t: "Tab Cài đặt: preset màu, tự cân sáng, cài đặt tài khoản & máy chủ" },
   ]},
   { group: "🌐 Trang web", items: [
     { s: "done", t: "Trang khách (g.html): xem ảnh, tự cập nhật, tải ảnh", d: "Không cần cài app hay đăng nhập." },
@@ -93,14 +97,16 @@ const FEATURES = [
     { s: "todo", t: "Tìm ảnh bằng selfie" },
     { s: "todo", t: "Gắn logo studio lên ảnh" },
     { s: "todo", t: "Album có PIN" },
-    { s: "todo", t: "Đồng bộ giao diện cho các dialog (cài đặt, QR, chọn sự kiện)" },
+    { s: "todo", t: "Import preset màu (.cube / JSON)", d: "Chờ chốt định dạng. Hiện chỉ có 5 preset cố định." },
+    { s: "todo", t: "Xem ảnh toàn màn hình (vuốt giữa các ảnh)" },
+    { s: "todo", t: "Dialog dạng bottom sheet (cài đặt, QR, chọn sự kiện)" },
     { s: "todo", t: "Thử thực tế với a6500 và sửa lỗi kết nối nếu có" },
   ]},
 ];
 
 // Thêm bản mới lên ĐẦU mảng.
 const BUILDS = [
-  { version: "0.1", code: 1, date: "2026-12-10", commit: "pending", title: "Giao diện tối hiện đại",
+  { version: "0.1", code: 1, date: "2026-12-10", commit: "68ea3f7", title: "Giao diện tối hiện đại",
     notes: ["Chế độ tối, thẻ sự kiện gradient", "Thanh điều hướng dưới: Chụp / Ảnh / Cài đặt", "Lưới ảnh đã chụp, bấm để xem lớn", "Chưa build thử cục bộ"] },
   { version: "0.1", code: 1, date: "2026-12-10", commit: "fc0d57b", title: "Icon + giao diện mới",
     notes: ["Thêm icon app (adaptive, themed icon)", "Giao diện card bo góc, bỏ thanh tiêu đề đen", "Chấm màu trạng thái máy ảnh", "Chưa build thử cục bộ, cần kiểm tra qua GitHub Actions"] },
