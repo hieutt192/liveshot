@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Ảnh sự kiện</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1 id="title">Đang tải…</h1>
+    <p id="sub" class="muted"></p>
+  </header>
+  <main id="grid" class="grid"></main>
+  <p id="empty" class="muted center" hidden>Chưa có ảnh nào. Ảnh sẽ tự hiện ra ngay khi nhiếp ảnh gia chụp, bạn cứ để trang này mở nhé!</p>
+
+  <script src="config.js"></script>
+  <script src="common.js"></script>
+  <script>
+    const t = token();
+    const seen = new Set();
+    let photos = [];
+    let first = true;
+    const grid = document.getElementById('grid');
+
+    function card(p, animate) {
+      const c = el('div', 'card' + (animate ? ' new' : ''));
+      const img = el('img');
+      img.loading = 'lazy';
+      img.alt = p.file;
+      img.src = imgUrl(p.path);
+      c.appendChild(img);
+      c.onclick = () => openViewer(photos, photos.findIndex(x => x.id === p.id));
+      return c;
+    }
+
+    async function load() {
+      try {
+        const d = await rpc('get_gallery', { p_token: t });
+        if (!d) {
+          document.getElementById('title').textContent = 'Link không hợp lệ';
+          return;
+        }
+        document.getElementById('title').textContent = d.event;
+        document.title = d.event;
+        photos = d.photos;
+        const fresh = photos.filter(p => !seen.has(p.id));
+        for (const p of fresh.slice().reverse()) {   // ảnh mới nhất nằm trên cùng
+          seen.add(p.id);
+          grid.prepend(card(p, !first));
+        }
+        first = false;
+        document.getElementById('empty').hidden = photos.length > 0;
+        document.getElementById('sub').textContent =
+          `${photos.length} ảnh · tự cập nhật khi có ảnh mới · bấm vào ảnh để tải`;
+      } catch (e) {
+        document.getElementById('sub').innerHTML = '<span class="error">Không tải được ảnh, đang thử lại…</span>';
+        console.error(e);
+      }
+      setTimeout(load, 8000);
+    }
+    load();
+  </script>
+</body>
+</html>

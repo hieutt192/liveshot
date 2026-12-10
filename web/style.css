@@ -1,0 +1,30 @@
+:root { --bg: #faf8f5; --fg: #1f1d1a; --muted: #77716a; --accent: #c2414b; --card: #fff; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--fg); }
+header { padding: 28px 16px 12px; text-align: center; }
+h1 { margin: 0 0 6px; font-size: 26px; font-weight: 600; letter-spacing: .2px; }
+.muted { color: var(--muted); font-size: 14px; margin: 4px 0; }
+.center { text-align: center; padding: 24px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px; padding: 4px 4px 110px; }
+.card { position: relative; aspect-ratio: 1; overflow: hidden; background: #e9e5df; cursor: pointer; }
+.card img { width: 100%; height: 100%; object-fit: cover; display: block; transition: opacity .3s; }
+.card.new { animation: pop .6s ease; }
+@keyframes pop { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
+.heart { position: absolute; right: 6px; bottom: 6px; width: 40px; height: 40px; border-radius: 50%; border: 0;
+         background: rgba(0,0,0,.35); color: #fff; font-size: 20px; cursor: pointer; }
+.heart.on { background: var(--accent); }
+.notebtn { position: absolute; left: 6px; bottom: 6px; height: 32px; border-radius: 16px; border: 0; padding: 0 10px;
+           background: rgba(0,0,0,.35); color: #fff; font-size: 13px; cursor: pointer; }
+.notebtn.has { background: #2f6f5e; }
+.viewer { position: fixed; inset: 0; background: rgba(10,10,10,.96); z-index: 50; display: flex; flex-direction: column; }
+.viewer img { flex: 1; min-height: 0; width: 100%; object-fit: contain; }
+.bar { display: flex; gap: 8px; justify-content: center; padding: 12px; padding-bottom: max(12px, env(safe-area-inset-bottom)); flex-wrap: wrap; }
+button { font: inherit; }
+.bar button, .actions button { border: 0; border-radius: 22px; padding: 10px 16px; background: #333; color: #fff; font-size: 15px; cursor: pointer; }
+.bar button.primary, .actions button.primary { background: var(--accent); }
+.actions { position: fixed; left: 0; right: 0; bottom: 0; background: rgba(255,255,255,.97); border-top: 1px solid #e5e0d8;
+           display: flex; align-items: center; gap: 8px; padding: 10px 12px; padding-bottom: max(10px, env(safe-area-inset-bottom)); z-index: 10; }
+.actions .count { flex: 1; font-weight: 600; }
+.actions button.ghost { background: #eee; color: var(--fg); }
+.banner { margin: 0 12px 12px; padding: 10px 14px; border-radius: 10px; background: #eaf4ef; color: #1f5a49; font-size: 14px; text-align: center; }
+.error { color: var(--accent); }

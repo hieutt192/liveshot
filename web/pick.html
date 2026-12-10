@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Chọn ảnh</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1 id="title">Đang tải…</h1>
+    <p class="muted">Bấm ♥ để chọn ảnh muốn chỉnh sửa. Bấm "Ghi chú" để dặn thêm nhiếp ảnh gia.<br>Chọn xong bấm <b>Gửi lựa chọn</b>.</p>
+  </header>
+  <div id="banner" class="banner" hidden></div>
+  <main id="grid" class="grid"></main>
+
+  <div class="actions">
+    <span class="count" id="count">0 ảnh đã chọn</span>
+    <button class="ghost" id="filter">Chỉ xem đã chọn</button>
+    <button class="primary" id="submit">Gửi lựa chọn</button>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="common.js"></script>
+  <script>
+    const t = token();
+    let photos = [];
+    let onlyPicked = false;
+    const grid = document.getElementById('grid');
+
+    function visible() {
+      return onlyPicked ? photos.filter(p => p.hearted) : photos;
+    }
+
+    async function save(p, hearted, note) {
+      const old = { hearted: p.hearted, note: p.note };
+      p.hearted = hearted;
+      p.note = note;
+      render();
+      try {
+        await rpc('set_pick', { p_token: t, p_photo: p.id, p_hearted: hearted, p_note: note || null });
+      } catch (e) {
+        Object.assign(p, old);
+        render();
+        alert('Không lưu được, kiểm tra mạng rồi thử lại.');
+      }
+    }
+
+    function askNote(p) {
+      const n = prompt('Ghi chú cho ảnh ' + p.file + ' (vd: làm mịn da, cắt bớt người phía sau…)', p.note || '');
+      if (n === null) return;
+      save(p, n.trim() ? true : p.hearted, n.trim());
+    }
+
+    function render() {
+      grid.innerHTML = '';
+      const list = visible();
+      for (const p of list) {
+        const c = el('div', 'card');
+        const img = el('img');
+        img.loading = 'lazy';
+        img.src = imgUrl(p.path);
+        img.onclick = () => openViewer(list, list.indexOf(p), (photo, bar, rerender) => {
+          const h = el('button', photo.hearted ? 'primary' : '', photo.hearted ? '♥ Đã chọn' : '♡ Chọn');
+          h.onclick = async () => { await save(photo, !photo.hearted, photo.note); rerender(); };
+          bar.appendChild(h);
+        });
+        const h = el('button', 'heart' + (p.hearted ? ' on' : ''), p.hearted ? '♥' : '♡');
+        h.onclick = e => { e.stopPropagation(); save(p, !p.hearted, p.note); };
+        const nb = el('button', 'notebtn' + (p.note ? ' has' : ''), p.note ? '✎ Có ghi chú' : '✎ Ghi chú');
+        nb.onclick = e => { e.stopPropagation(); askNote(p); };
+        c.append(img, h, nb);
+        grid.appendChild(c);
+      }
+      const n = photos.filter(p => p.hearted).length;
+      document.getElementById('count').textContent = `${n} ảnh đã chọn`;
+      document.getElementById('filter').textContent = onlyPicked ? 'Xem tất cả' : 'Chỉ xem đã chọn';
+    }
+
+    document.getElementById('filter').onclick = () => { onlyPicked = !onlyPicked; render(); };
+    document.getElementById('submit').onclick = async () => {
+      const n = photos.filter(p => p.hearted).length;
+      if (!n) { alert('Bạn chưa chọn ảnh nào.'); return; }
+      if (!confirm(`Gửi ${n} ảnh đã chọn cho nhiếp ảnh gia?`)) return;
+      try {
+        await rpc('submit_picks', { p_token: t });
+        showSubmitted(new Date().toISOString());
+        alert('Đã gửi! Nhiếp ảnh gia sẽ bắt tay vào chỉnh ảnh. Bạn vẫn có thể sửa và gửi lại.');
+      } catch (e) {
+        alert('Gửi chưa được: ' + e.message);
+      }
+    };
+
+    function showSubmitted(at) {
+      const b = document.getElementById('banner');
+      b.hidden = false;
+      b.textContent = '✓ Bạn đã gửi lựa chọn lúc ' + new Date(at).toLocaleString('vi-VN') +
+        '. Vẫn có thể thay đổi và bấm Gửi lại.';
+    }
+
+    (async () => {
+      try {
+        const d = await rpc('get_client_gallery', { p_token: t });
+        if (!d) { document.getElementById('title').textContent = 'Link không hợp lệ'; return; }
+        document.getElementById('title').textContent = d.event;
+        document.title = 'Chọn ảnh · ' + d.event;
+        photos = d.photos;
+        if (d.submitted_at) showSubmitted(d.submitted_at);
+        render();
+      } catch (e) {
+        document.getElementById('title').textContent = 'Không tải được ảnh';
+        console.error(e);
+      }
+    })();
+  </script>
+</body>
+</html>
