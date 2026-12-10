@@ -163,7 +163,7 @@ class CameraWorker(
         }
         if (pending) {
             drain(c)
-        } else if (liveOn && now - lastLive > (if (liveFail > 0) 700 else 80)) {
+        } else if (liveOn && now - lastLive > (if (liveFail > 0) 700 else 120)) {
             lastLive = now
             val frame = c.liveViewFrame()
             if (frame != null) {

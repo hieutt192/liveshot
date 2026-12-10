@@ -83,7 +83,7 @@ const FEATURES = [
     { s: "test", t: "Tab Chụp: preset màu, tự cân sáng, import preset và chế độ duyệt ảnh nằm dưới live view", d: "Đã chuyển từ tab Cài đặt, rồi từ Trang chủ sang tab Chụp." },
     { s: "test", t: "Tab Cài đặt: cài đặt tài khoản & máy chủ" },
     { s: "test", t: "Tab Chụp riêng: live view, thông số, histogram, zebra, lưới và nút chụp", d: "Tách khỏi trang chủ. Live view chỉ chạy khi đang ở tab Chụp và app đang mở." },
-    { s: "test", t: "Tự gỡ treo cổng USB (clear halt / PTP reset) khi máy ảnh ngừng phản hồi", d: "Log thật từ a6500 cho thấy live view chạy được nhưng cổng USB bị treo sau vài giây, kéo theo mất kết nối." },
+    { s: "test", t: "Tự đặt lại cổng USB (SET_INTERFACE + PTP reset) khi máy ảnh ngừng phản hồi", d: "Bản dùng Clear Halt làm hỏng kết nối ngay từ đầu (log 2026-12-11), đã bỏ. Chỉ còn đặt lại sau khi có lỗi." },
     { s: "done", t: "Đã xác nhận trên a6500 thật: kết nối, nhận ảnh JPG + ARW, gửi lên Supabase, live view có hình", d: "Từ log ngày 2026-12-11." },
     { s: "test", t: "Nhật ký (log): xem, copy, chia sẻ, xoá ngay trong tab Cài đặt", d: "Ghi kết nối USB, lệnh PTP lỗi, trạng thái, live view, thông số máy. Dùng để gửi lại cho người hỗ trợ chẩn đoán." },
     { s: "test", t: "Kết nối máy ảnh bền hơn: tự dọn lỗi USB thoáng qua, tự kết nối lại, không cần rút cáp", d: "Sửa lỗi hay báo mất kết nối khi chuyển tab. Thông báo lỗi giờ kèm tên lỗi để chẩn đoán." },
@@ -122,6 +122,8 @@ const FEATURES = [
 
 // Thêm bản mới lên ĐẦU mảng.
 const BUILDS = [
+  { version: "0.1", code: 1, date: "2026-12-11", commit: "pending", title: "Gỡ Clear Halt gây lỗi kết nối",
+    notes: ["Bỏ lệnh Clear Halt gửi khi vừa kết nối (làm máy ảnh không phản hồi)", "Chỉ đặt lại cổng bằng SET_INTERFACE sau khi có lỗi", "Live view lấy hình chậm lại 120ms/khung cho đỡ quá tải máy", "Chưa build thử"] },
   { version: "0.1", code: 1, date: "2026-12-11", commit: "4231320", title: "Sửa cổng USB bị treo khi live view",
     notes: ["Clear halt cổng USB khi đọc/ghi lỗi, reset PTP khi mở phiên lỗi", "Live view chỉ báo lỗi sau 3 lần trượt liên tiếp, không làm mất hình thoáng qua", "Cho phép chỉnh ISO/EV dù máy báo chỉ-đọc, tự thử", "Chưa build thử"] },
   { version: "0.1", code: 1, date: "2026-12-11", commit: "f264199", title: "Tách tab Chụp, bỏ chữ dâu rể, chẩn đoán live view",

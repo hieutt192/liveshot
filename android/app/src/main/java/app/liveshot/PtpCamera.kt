@@ -87,9 +87,6 @@ class PtpCamera(private val conn: UsbDeviceConnection, private val intf: UsbInte
         epOut = o ?: throw PtpException("Không tìm thấy cổng dữ liệu ra (bulk OUT)")
         epEvent = e
         if (!conn.claimInterface(intf, true)) throw PtpException("Không chiếm được cổng USB của máy ảnh")
-        // Phiên trước có thể để lại cổng ở trạng thái treo
-        clearHalt(epIn)
-        clearHalt(epOut)
     }
 
     // ------------------------------------------------------------------ low level
@@ -100,7 +97,7 @@ class PtpCamera(private val conn: UsbDeviceConnection, private val intf: UsbInte
             val n = conn.bulkTransfer(epOut, data, off, minOf(16384, data.size - off), 5000)
             if (n < 0) {
                 AppLog.d("usb", "Ghi lệnh xuống máy ảnh lỗi (bulk OUT trả $n)")
-                clearHalt(epOut)
+                resetPipes()
                 throw PtpException("Lỗi gửi lệnh qua USB")
             }
             off += n
@@ -120,20 +117,22 @@ class PtpCamera(private val conn: UsbDeviceConnection, private val intf: UsbInte
             AppLog.d("usb", "Đọc từ máy ảnh lỗi sau ${took}ms (giới hạn ${timeoutMs}ms)" +
                 if (took < timeoutMs / 2) " — lỗi tức thì, nhiều khả năng cổng bị STALL" else " — hết giờ chờ")
             // Cổng USB có thể đang bị STALL: gỡ trạng thái treo để các lệnh sau còn chạy được.
-            clearHalt(epIn)
+            resetPipes()
             throw PtpException("Máy ảnh không phản hồi")
         }
         return n
     }
 
-    /** Gỡ trạng thái treo (STALL/halt) của một cổng USB. */
-    private fun clearHalt(ep: UsbEndpoint) {
+    /**
+     * Đặt lại các cổng USB bằng SET_INTERFACE (chuẩn USB, đặt lại cả hai phía, gỡ STALL).
+     * Chỉ dùng sau khi có lỗi, không dùng khi vừa kết nối.
+     */
+    private fun resetPipes() {
         try {
-            // CLEAR_FEATURE(ENDPOINT_HALT) gửi tới cổng
-            val r = conn.controlTransfer(0x02, 0x01, 0, ep.address, null, 0, 1000)
-            AppLog.d("usb", "Clear halt ep%d → %d".format(ep.endpointNumber, r))
+            val ok = conn.setInterface(intf)
+            AppLog.d("usb", "SET_INTERFACE → $ok")
         } catch (e: Exception) {
-            AppLog.e("usb", "Clear halt lỗi", e)
+            AppLog.e("usb", "SET_INTERFACE lỗi", e)
         }
     }
 
@@ -249,8 +248,7 @@ class PtpCamera(private val conn: UsbDeviceConnection, private val intf: UsbInte
             AppLog.d("ptp", "Mở phiên lần đầu lỗi (${e.message}), thử reset thiết bị")
             deviceReset()
             Thread.sleep(800)
-            clearHalt(epIn)
-            clearHalt(epOut)
+            resetPipes()
             call(OC_OPEN_SESSION, intArrayOf(1))
         }
         if (r.code == SESSION_ALREADY_OPEN) {
