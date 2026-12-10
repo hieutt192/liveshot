@@ -74,6 +74,7 @@ class MainActivity : Activity() {
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
                     stopWorker()
                     permissionAsked = false
+                    AppLog.d("app", "Nhận sự kiện rút cáp USB")
                     setCam("Máy ảnh đã ngắt kết nối")
                     showLiveHint("Chưa kết nối máy ảnh")
                 }
@@ -98,7 +99,8 @@ class MainActivity : Activity() {
             registerReceiver(usbReceiver, filter)
         }
 
-        Uploader.listener = { s -> runOnUiThread { uploadInfo.text = s } }
+        AppLog.d("app", "LiveShot v0.1 · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · ${Build.MANUFACTURER} ${Build.MODEL}")
+        Uploader.listener = { s -> AppLog.d("upload", s); runOnUiThread { uploadInfo.text = s } }
         Uploader.start(applicationContext)
         refreshEventInfo()
         refreshReview()
@@ -107,12 +109,14 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        AppLog.d("app", "onResume")
         resumed = true
         connectCamera()
         syncLive()
     }
 
     override fun onPause() {
+        AppLog.d("app", "onPause")
         resumed = false
         syncLive()
         super.onPause()
@@ -124,6 +128,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        uiHandler.removeCallbacksAndMessages(null)
         stopWorker()
         try { unregisterReceiver(usbReceiver) } catch (e: Exception) { /* bỏ qua */ }
         Uploader.listener = null
@@ -175,6 +180,19 @@ class MainActivity : Activity() {
             }
         }
         w.onInfo = { m -> runOnUiThread { showInfo(m) } }
+        w.onEnded = {
+            runOnUiThread {
+                AppLog.d("app", "Luồng máy ảnh kết thúc ngoài ý muốn; lần thử lại #${reconnects + 1}")
+                if (worker === w) worker = null
+                if (resumed && reconnects < 5) {
+                    reconnects++
+                    uiHandler.postDelayed({ connectCamera() }, 2000)
+                }
+            }
+        }
+        w.onLiveDiag = { d ->
+            showLiveHint("Chưa có hình live view\n$d\n\nHãy kiểm tra:\n• Máy ở chế độ chụp ảnh (không phải quay phim hoặc xem lại)\n• USB Connection = PC Remote\n• Mắt ngắm / màn hình máy đang sáng")
+        }
         w.onLiveStopped = {
             runOnUiThread { liveSwitch.isChecked = false }
             showLiveHint("Máy ảnh chưa trả hình live view")
@@ -318,6 +336,9 @@ class MainActivity : Activity() {
     private lateinit var histView: HistogramView
     private lateinit var gridOverlay: GridOverlay
     private lateinit var infoMode: TextView
+    private lateinit var shotStatus: TextView
+    private var reconnects = 0
+    private val uiHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val infoViews = HashMap<Int, TextView>()
     private var latestProps: Map<Int, SonyProps.Prop> = emptyMap()
     private var zebraOn = false
@@ -508,6 +529,11 @@ class MainActivity : Activity() {
             topMargin = dp(14)
             gravity = Gravity.CENTER_HORIZONTAL
         })
+        shotStatus = label(12f, false, col(R.color.muted))
+        shotStatus.gravity = Gravity.CENTER
+        shotStatus.text = camStatus.text
+        shotStatus.setPadding(0, dp(10), 0, 0)
+        c.addView(shotStatus)
         return c
     }
 
@@ -695,6 +721,35 @@ class MainActivity : Activity() {
         b.setPixels(px, 0, w, 0, 0, w, h)
     }
 
+    private fun copyLog() {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("LiveShot log", AppLog.dump()))
+        toast("Đã copy log. Hãy dán vào tin nhắn để gửi.")
+    }
+
+    private fun showLog() {
+        val text = AppLog.dump().ifEmpty { "(log trống)" }
+        val tv = TextView(this)
+        tv.text = text
+        tv.textSize = 10f
+        tv.typeface = Typeface.MONOSPACE
+        tv.setTextColor(col(R.color.text))
+        tv.setTextIsSelectable(true)
+        tv.setPadding(dp(12), dp(8), dp(12), dp(8))
+        val sv = ScrollView(this)
+        sv.addView(tv)
+        val box = LinearLayout(this)
+        box.addView(sv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (resources.displayMetrics.heightPixels * 0.6).toInt()))
+        AlertDialog.Builder(this)
+            .setTitle("Nhật ký")
+            .setView(box)
+            .setPositiveButton("Copy") { _, _ -> copyLog() }
+            .setNeutralButton("Chia sẻ") { _, _ -> share(AppLog.dump()) }
+            .setNegativeButton("Đóng", null)
+            .show()
+        sv.post { sv.fullScroll(View.FOCUS_DOWN) }
+    }
+
     private fun showLiveHint(text: String) = runOnUiThread {
         liveHint.text = text
         liveHint.visibility = View.VISIBLE
@@ -704,7 +759,7 @@ class MainActivity : Activity() {
 
     /** Live view chỉ chạy khi: bật công tắc + đang ở tab Chụp + app đang mở. */
     private fun syncLive() {
-        worker?.liveOn = liveEnabled && currentTab == 0 && resumed
+        worker?.liveOn = liveEnabled && currentTab == 1 && resumed
     }
 
     private fun pressShutter() {
@@ -802,10 +857,6 @@ class MainActivity : Activity() {
         hero.addView(heroRow)
         shoot.addView(hero, cardParams())
 
-        shoot.addView(buildLiveCard(), cardParams())
-        shoot.addView(buildReviewCard(), cardParams())
-        shoot.addView(buildPresetCard(), cardParams())
-
         val camCard = card()
         camCard.addView(caption("Máy ảnh"))
         val camRow = LinearLayout(this)
@@ -818,6 +869,7 @@ class MainActivity : Activity() {
         camRow.addView(camStatus, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         camCard.addView(camRow)
         shoot.addView(camCard, cardParams())
+        shoot.addView(buildReviewCard(), cardParams())
 
         val liveCard = card()
         liveCard.addView(caption("Ảnh mới nhất"))
@@ -843,9 +895,17 @@ class MainActivity : Activity() {
         liveCard.addView(uploadInfo)
         liveCard.addView(countInfo)
         shoot.addView(liveCard, cardParams())
+        shoot.addView(buildPresetCard(), cardParams())
         pages.add(page(shoot))
 
-        // ================= Trang 2: ẢNH =================
+        // ================= Trang 2: CHỤP (live view + nút chụp) =================
+        val capture = LinearLayout(this)
+        capture.orientation = LinearLayout.VERTICAL
+        capture.addView(header("Chụp", "Live view & điều khiển máy ảnh"))
+        capture.addView(buildLiveCard(), cardParams())
+        pages.add(page(capture))
+
+        // ================= Trang 3: ẢNH =================
         val photos = LinearLayout(this)
         photos.orientation = LinearLayout.VERTICAL
         photos.addView(header("Ảnh", "Chia sẻ & chọn ảnh"))
@@ -853,8 +913,8 @@ class MainActivity : Activity() {
         val actCard = card()
         actCard.addView(caption("Chia sẻ & xuất ảnh"))
         actCard.addButton(button("📱 Mã QR cho khách", Kind.PRIMARY) { showQr() }, 0)
-        actCard.addButton(button("💌 Gửi link chọn ảnh cho dâu rể") { shareClientLink() })
-        actCard.addButton(button("📂 Xuất RAW ảnh dâu rể đã chọn") { exportRaw() })
+        actCard.addButton(button("💌 Gửi link chọn ảnh") { shareClientLink() })
+        actCard.addButton(button("📂 Xuất RAW ảnh đã chọn") { exportRaw() })
         photos.addView(actCard, cardParams())
 
         val gridCard = card()
@@ -870,7 +930,7 @@ class MainActivity : Activity() {
         photos.addView(gridCard, cardParams())
         pages.add(page(photos))
 
-        // ================= Trang 3: CÀI ĐẶT =================
+        // ================= Trang 4: CÀI ĐẶT =================
         val set = LinearLayout(this)
         set.orientation = LinearLayout.VERTICAL
         set.addView(header("Cài đặt", "Tài khoản & máy chủ"))
@@ -882,6 +942,21 @@ class MainActivity : Activity() {
         accCard.addView(accHint)
         accCard.addButton(button("🔑 Cài đặt tài khoản & máy chủ", Kind.PRIMARY) { showSettings() }, 12)
         set.addView(accCard, cardParams())
+
+        val logCard = card()
+        logCard.addView(caption("Nhật ký (log)"))
+        val logHint = label(13f, false, col(R.color.muted))
+        logHint.text = "Khi có lỗi, bấm Copy rồi dán gửi cho người hỗ trợ để kiểm tra."
+        logCard.addView(logHint)
+        val logRow = LinearLayout(this)
+        logRow.orientation = LinearLayout.HORIZONTAL
+        logRow.addButton(button("📜 Xem log") { showLog() }, 12, 1f)
+        logRow.addButton(button("📋 Copy", Kind.PRIMARY) { copyLog() }, 12, 1f)
+        logRow.addButton(button("🗑", Kind.OUTLINE) { AppLog.clear(); toast("Đã xoá log") }, 12, 0.5f)
+        (logRow.getChildAt(1).layoutParams as LinearLayout.LayoutParams).leftMargin = dp(8)
+        (logRow.getChildAt(2).layoutParams as LinearLayout.LayoutParams).leftMargin = dp(8)
+        logCard.addView(logRow)
+        set.addView(logCard, cardParams())
 
         val about = label(12f, false, col(R.color.muted))
         about.text = "LiveShot v0.1"
@@ -897,7 +972,7 @@ class MainActivity : Activity() {
         val nav = LinearLayout(this)
         nav.orientation = LinearLayout.HORIZONTAL
         nav.setBackgroundColor(col(R.color.card))
-        val names = listOf("📸" to "Chụp", "🖼️" to "Ảnh", "⚙️" to "Cài đặt")
+        val names = listOf("🏠" to "Trang chủ", "📸" to "Chụp", "🖼️" to "Ảnh", "⚙️" to "Cài đặt")
         names.forEachIndexed { i, (icon, name) ->
             val tab = LinearLayout(this)
             tab.orientation = LinearLayout.VERTICAL
@@ -934,13 +1009,14 @@ class MainActivity : Activity() {
     private var currentTab = 0
 
     private fun selectTab(i: Int) {
+        AppLog.d("app", "Chuyển tab $i")
         currentTab = i
         pages.forEachIndexed { idx, v -> v.visibility = if (idx == i) View.VISIBLE else View.GONE }
         tabTexts.forEachIndexed { idx, t ->
             t.setTextColor(if (idx == i) col(R.color.primary_soft) else col(R.color.muted))
             tabIcons[idx].alpha = if (idx == i) 1f else 0.55f
         }
-        if (i == 1) loadGrid()
+        if (i == 2) loadGrid()
         if (::liveSwitch.isInitialized) syncLive()
     }
 
@@ -995,7 +1071,10 @@ class MainActivity : Activity() {
     }
 
     private fun setCam(s: String) = runOnUiThread {
+        AppLog.d("status", s)
         camStatus.text = s
+        if (::shotStatus.isInitialized) shotStatus.text = s
+        if (s.startsWith("✅ Đã kết nối")) reconnects = 0
         val c = when {
             s.startsWith("✅") -> R.color.ok
             s.startsWith("⚠️") || s.contains("Lỗi") || s.contains("ngắt") || s.contains("chưa cho phép") -> R.color.bad
@@ -1011,6 +1090,7 @@ class MainActivity : Activity() {
             try {
                 task()
             } catch (e: Exception) {
+                AppLog.e("bg", "Lỗi tác vụ nền", e)
                 toast("Lỗi: ${e.message}")
             }
         }.start()
@@ -1024,7 +1104,7 @@ class MainActivity : Activity() {
             eventInfo.text = Store.get(this, "event_name")
         }
         refreshStats()
-        if (currentTab == 1) loadGrid()
+        if (currentTab == 2) loadGrid()
     }
 
     private fun saveEvent(o: JSONObject) {
@@ -1053,7 +1133,7 @@ class MainActivity : Activity() {
 
     private fun newEvent() {
         val input = EditText(this)
-        input.hint = "vd: Cưới Minh & Lan 14/12"
+        input.hint = "vd: Chụp chân dung Minh 14/12"
         input.setSingleLine(true)
         AlertDialog.Builder(this)
             .setTitle("Sự kiện mới")
@@ -1133,7 +1213,7 @@ class MainActivity : Activity() {
 
     private fun shareClientLink() {
         if (!requireEvent()) return
-        share("Chào hai bạn! Hãy vào link này để chọn những tấm ảnh muốn chỉnh sửa nhé: ${Store.clientLink(this)}")
+        share("Chào bạn! Hãy vào link này để chọn những tấm ảnh muốn chỉnh sửa nhé: ${Store.clientLink(this)}")
     }
 
     // ------------------------------------------------------------------ xuất RAW
@@ -1159,7 +1239,7 @@ class MainActivity : Activity() {
             val ev = Supa.getEvent(this, eventId)
             val picks = Supa.pickedPhotos(this, eventId)
             if (picks.isEmpty()) {
-                toast("Dâu rể chưa chọn ảnh nào")
+                toast("Chưa có ảnh nào được chọn")
                 return@bg
             }
             val all = Store.originalsDir(this, eventId).listFiles()?.toList() ?: emptyList()
@@ -1185,7 +1265,7 @@ class MainActivity : Activity() {
             val summary = StringBuilder()
                 .append("Sự kiện: ").append(eventName).append('\n')
                 .append("Số ảnh được chọn: ").append(picks.size).append('\n')
-                .append("Dâu rể gửi lúc: ").append(submitted).append("\n\n")
+                .append("Gửi lúc: ").append(submitted).append("\n\n")
                 .append(picks.joinToString("\n") { it.first }).append("\n\n")
                 .append("Ghi chú:\n").append(notes)
             if (missing.isNotEmpty()) summary.append("\nKhông tìm thấy RAW trên điện thoại: ").append(missing.joinToString(", "))

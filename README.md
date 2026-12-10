@@ -2,14 +2,14 @@
 
 > **LiveShot** là app Android giao ảnh sự kiện ngay khi vừa chụp. Cắm máy Sony a6500 vào điện thoại, mỗi tấm vừa bấm máy được gửi thẳng lên một trang web riêng.
 > Khách quét mã QR là **xem và tải ảnh** trên điện thoại của mình, **không cần cài app hay đăng nhập**.
-> Sau sự kiện, cô dâu chú rể nhận một link riêng để chọn những tấm muốn chỉnh. App tự gom đúng các file RAW đó cho bạn, không phải dò số file bằng tay.
+> Sau buổi chụp, bạn gửi một link riêng để người được chụp chọn những tấm muốn chỉnh. App tự gom đúng các file RAW đó cho bạn, không phải dò số file bằng tay.
 
 Cách hoạt động: **a6500 → cáp OTG → điện thoại Android (app LiveShot) → Supabase → khách quét QR xem ảnh**
 
 | Phần | Thư mục | Chạy ở đâu |
 |---|---|---|
 | App chụp & gửi ảnh | `android/` | Điện thoại Android 10 trở lên |
-| Trang xem ảnh (khách) và chọn ảnh (dâu rể) | `web/` | GitHub Pages (miễn phí) |
+| Trang xem ảnh (khách) và chọn ảnh | `web/` | GitHub Pages (miễn phí) |
 | Cơ sở dữ liệu + kho ảnh | `supabase/schema.sql` | Supabase (gói miễn phí) |
 
 Bạn không cần cài Android Studio: GitHub sẽ tự build file APK giúp bạn.
@@ -70,7 +70,7 @@ Khi dòng trạng thái hiện **✅ Đã kết nối** là có thể chụp.
 ### 🗓 Trước buổi chụp
 
 1. **Chỉnh máy ảnh** như ở Bước 4: USB Connection = PC Remote, USB Power Supply = Off, Quality = RAW & JPEG.
-2. Mở LiveShot, bấm **➕ Sự kiện mới** rồi đặt tên, ví dụ `Cưới Minh & Lan`.
+2. Mở LiveShot, bấm **➕ Sự kiện mới** rồi đặt tên, ví dụ `Chụp chân dung Minh`.
 3. Bấm **📱 Mã QR cho khách**. Chụp màn hình hoặc chia sẻ link để in QR đặt lên các bàn tiệc.
 4. Chọn **preset màu** cho ảnh gửi khách và bật **Tự cân sáng** nếu cần.
 
@@ -92,9 +92,9 @@ Khi dòng trạng thái hiện **✅ Đã kết nối** là có thể chụp.
 
 ### 💌 Sau buổi chụp
 
-1. Bấm **💌 Gửi link chọn ảnh cho dâu rể** và gửi qua Zalo hoặc Messenger.
-2. Cô dâu chú rể mở link, bấm **♥** vào ảnh muốn chỉnh, thêm ghi chú nếu cần, rồi bấm **Gửi lựa chọn**.
-3. Bạn bấm **📂 Xuất RAW ảnh dâu rể đã chọn**. App chép đúng các file `.ARW` được chọn vào `Download/LiveShot/<tên sự kiện>/`, kèm `danh-sach-anh-chon.txt` chứa ghi chú.
+1. Bấm **💌 Gửi link chọn ảnh** và gửi qua Zalo hoặc Messenger.
+2. Người được chụp mở link, bấm **♥** vào ảnh muốn chỉnh, thêm ghi chú nếu cần, rồi bấm **Gửi lựa chọn**.
+3. Bạn bấm **📂 Xuất RAW ảnh đã chọn**. App chép đúng các file `.ARW` được chọn vào `Download/LiveShot/<tên sự kiện>/`, kèm `danh-sach-anh-chon.txt` chứa ghi chú.
 4. Cắm điện thoại vào máy tính, chép thư mục này ra rồi mở bằng **Lightroom** để chỉnh.
 
 ### 🧹 Dọn dẹp
@@ -122,6 +122,6 @@ android/app/src/main/java/app/liveshot/
   MainActivity.kt  giao diện
 web/
   g.html     trang khách (quét QR)
-  pick.html  trang dâu rể chọn ảnh
+  pick.html  trang chọn ảnh
 supabase/schema.sql  bảng, phân quyền, hàm, kho ảnh
 ```

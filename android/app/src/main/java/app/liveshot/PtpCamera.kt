@@ -38,6 +38,9 @@ class PtpCamera(private val conn: UsbDeviceConnection, private val intf: UsbInte
         const val OC_SONY_GET_ALL_DEVICE_PROP_DATA = 0x9209
 
         // Nút chụp từ xa của Sony: S1 = lấy nét (nửa nút), S2 = chụp. Giá trị 2 = nhấn, 1 = nhả.
+        /** Trạng thái live view (thường = 1 khi máy sẵn sàng trả hình). */
+        const val DPC_SONY_LIVEVIEW_STATUS = 0xD221
+
         const val DPC_SONY_S1 = 0xD2C1
         const val DPC_SONY_S2 = 0xD2C2
 
@@ -104,7 +107,10 @@ class PtpCamera(private val conn: UsbDeviceConnection, private val intf: UsbInte
             n = conn.bulkTransfer(epIn, buf, buf.size, timeoutMs)
             tries++
         } while (n == 0 && tries < 4) // bỏ qua gói rỗng (ZLP)
-        if (n < 0) throw PtpException("Máy ảnh không phản hồi")
+        if (n < 0) {
+            AppLog.d("usb", "Đọc từ máy ảnh lỗi/hết giờ chờ (${timeoutMs}ms)")
+            throw PtpException("Máy ảnh không phản hồi")
+        }
         return n
     }
 
@@ -121,10 +127,10 @@ class PtpCamera(private val conn: UsbDeviceConnection, private val intf: UsbInte
     }
 
     /** Gửi một lệnh PTP; nếu có pha dữ liệu thì ghi vào [sink]. */
-    fun call(code: Int, params: IntArray = IntArray(0), sink: OutputStream? = null, outData: ByteArray? = null): Response =
-        synchronized(lock) { callLocked(code, params, sink, outData) }
+    fun call(code: Int, params: IntArray = IntArray(0), sink: OutputStream? = null, outData: ByteArray? = null, timeoutMs: Int = 15000): Response =
+        synchronized(lock) { callLocked(code, params, sink, outData, timeoutMs) }
 
-    private fun callLocked(code: Int, params: IntArray, sink: OutputStream?, outData: ByteArray?): Response {
+    private fun callLocked(code: Int, params: IntArray, sink: OutputStream?, outData: ByteArray?, timeoutMs: Int): Response {
         sendCommand(code, params)
         if (outData != null) { // pha dữ liệu gửi đi (host -> máy ảnh)
             val len = 12 + outData.size
@@ -137,26 +143,36 @@ class PtpCamera(private val conn: UsbDeviceConnection, private val intf: UsbInte
             writeAll(d.array())
         }
         while (true) {
-            var n = readPacket()
+            var n = readPacket(timeoutMs)
             if (n < 12) throw PtpException("Gói tin từ máy ảnh quá ngắn")
             val hb = ByteBuffer.wrap(buf).order(ByteOrder.LITTLE_ENDIAN)
             val len = hb.getInt(0).toLong() and 0xffffffffL
             val type = hb.getShort(4).toInt() and 0xffff
+            // Gói còn sót từ lệnh trước (mã giao dịch nhỏ hơn hiện tại) thì đọc bỏ, không để lệch nhịp.
+            val tid = hb.getInt(8)
+            val stale = tid != 0 && (tid.toLong() and 0xffffffffL) < (transactionId.toLong() and 0xffffffffL)
             if (type == 2) { // data block
+                if (stale) AppLog.d("ptp", "Bỏ gói dữ liệu cũ (tid=$tid, hiện tại=$transactionId)")
+                val out = if (stale) null else sink
                 var remaining = len - 12
                 val firstTake = minOf((n - 12).toLong(), remaining).toInt()
-                sink?.write(buf, 12, firstTake)
+                out?.write(buf, 12, firstTake)
                 remaining -= firstTake
                 while (remaining > 0) {
-                    n = readPacket()
+                    n = readPacket(timeoutMs)
                     val take = minOf(n.toLong(), remaining).toInt()
-                    sink?.write(buf, 0, take)
+                    out?.write(buf, 0, take)
                     remaining -= take
                 }
                 continue
             }
             if (type == 3) { // response block
+                if (stale) {
+                    AppLog.d("ptp", "Bỏ gói phản hồi cũ (tid=$tid, hiện tại=$transactionId)")
+                    continue
+                }
                 val rc = hb.getShort(6).toInt() and 0xffff
+                if (rc != OK) AppLog.d("ptp", "Lệnh 0x%04X trả mã 0x%04X".format(code, rc))
                 val np = ((minOf(len, n.toLong()) - 12) / 4).toInt().coerceIn(0, 5)
                 val ps = IntArray(np) { hb.getInt(12 + 4 * it) }
                 return Response(rc, ps)
@@ -164,6 +180,19 @@ class PtpCamera(private val conn: UsbDeviceConnection, private val intf: UsbInte
             // loại gói khác: bỏ qua
         }
         throw PtpException("unreachable")
+    }
+
+    /** Đọc bỏ mọi dữ liệu còn kẹt trên đường USB (dùng sau khi một lệnh bị lỗi) để các lệnh sau không bị lệch. */
+    fun flush() {
+        synchronized(lock) {
+            var i = 0
+            while (i < 64) {
+                val n = conn.bulkTransfer(epIn, buf, buf.size, 60)
+                if (n <= 0) break
+                i++
+            }
+            if (i > 0) AppLog.d("usb", "Đã dọn $i gói dữ liệu còn kẹt")
+        }
     }
 
     /** Đọc sự kiện từ cổng interrupt (null nếu không có gì trong [timeoutMs]). */
@@ -258,21 +287,42 @@ class PtpCamera(private val conn: UsbDeviceConnection, private val intf: UsbInte
         }
     }
 
-    /** Lấy một khung hình live view (JPEG). null nếu máy chưa trả hình. */
+    /** Lý do lần lấy live view gần nhất không có hình (để hiển thị cho người dùng). */
+    @Volatile var lastLiveInfo: String = ""
+
+    /** Thử bật live view (một số đời máy cần). Lỗi thì bỏ qua. */
+    fun enableLiveView() {
+        try { setProp(DPC_SONY_LIVEVIEW_STATUS, 1, 2) } catch (e: Exception) { /* bỏ qua */ }
+    }
+
+    /** Lấy một khung hình live view (JPEG). null nếu máy chưa trả hình; lý do nằm ở [lastLiveInfo]. */
     fun liveViewFrame(): ByteArray? {
         val out = ByteArrayOutputStream(160 * 1024)
-        val r = call(OC_GET_OBJECT, intArrayOf(SONY_LIVEVIEW_HANDLE), out)
-        if (r.code != OK) return null
+        val r = try {
+            call(OC_GET_OBJECT, intArrayOf(SONY_LIVEVIEW_HANDLE), out, null, 2500)
+        } catch (e: PtpException) {
+            lastLiveInfo = "Lỗi USB: ${e.message}"
+            flush()
+            return null
+        }
+        if (r.code != OK) {
+            lastLiveInfo = "Máy trả mã lỗi 0x%04X".format(r.code)
+            return null
+        }
         val d = out.toByteArray()
         var start = -1
         for (i in 0 until d.size - 2) {
             if (d[i] == 0xFF.toByte() && d[i + 1] == 0xD8.toByte() && d[i + 2] == 0xFF.toByte()) { start = i; break }
         }
-        if (start < 0) return null
+        if (start < 0) {
+            lastLiveInfo = if (d.size < 64) "Máy trả ${d.size} byte, chưa có hình" else "Nhận ${d.size} byte nhưng không thấy ảnh JPEG"
+            return null
+        }
         var end = d.size
         for (i in d.size - 2 downTo start + 2) {
             if (d[i] == 0xFF.toByte() && d[i + 1] == 0xD9.toByte()) { end = i + 2; break }
         }
+        lastLiveInfo = ""
         return d.copyOfRange(start, end)
     }
 

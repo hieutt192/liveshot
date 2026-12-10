@@ -4,7 +4,7 @@
 -- file này → Run. Chạy lại nhiều lần cũng không sao.
 -- =====================================================================
 
--- 1. Bảng sự kiện (mỗi đám cưới / tiệc là một sự kiện)
+-- 1. Bảng sự kiện (mỗi buổi chụp / sự kiện là một dòng)
 create table if not exists public.events (
   id            uuid primary key default gen_random_uuid(),
   owner_id      uuid not null default auth.uid() references auth.users(id) on delete cascade,
@@ -61,7 +61,7 @@ returns json language sql stable security definer set search_path = public as $$
   where e.guest_token = p_token;
 $$;
 
--- 5. Hàm cho CÔ DÂU CHÚ RỂ (link chọn ảnh) – dùng client_token
+-- 5. Hàm cho NGƯỜI ĐƯỢC CHỤP (link chọn ảnh) – dùng client_token
 create or replace function public.get_client_gallery(p_token text)
 returns json language sql stable security definer set search_path = public as $$
   select json_build_object(

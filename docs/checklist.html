@@ -59,7 +59,7 @@
 
 <script>
 /* ===================== DỮ LIỆU: CHỈ CẦN SỬA PHẦN NÀY ===================== */
-const UPDATED = "2026-12-10";
+const UPDATED = "2026-12-11";
 
 // status: "done" | "test" | "todo"
 const FEATURES = [
@@ -70,19 +70,22 @@ const FEATURES = [
     { s: "done", t: "Hàng chờ gửi ảnh, tự thử lại khi mất mạng" },
     { s: "done", t: "Tạo / chọn sự kiện" },
     { s: "done", t: "Mã QR cho khách + chia sẻ link" },
-    { s: "done", t: "Gửi link chọn ảnh cho dâu rể (Zalo/Messenger…)" },
+    { s: "done", t: "Gửi link chọn ảnh (Zalo/Messenger…)" },
     { s: "done", t: "Xuất RAW (.ARW) ảnh được chọn + file danh-sach-anh-chon.txt", d: "Chép vào Download/LiveShot/<tên sự kiện>/" },
     { s: "done", t: "Giữ màn hình luôn sáng khi chụp" },
     { s: "done", t: "Màn hình Cài đặt (Supabase, Web URL, đăng nhập)" },
     { s: "done", t: "Icon app (adaptive + themed icon Android 13+)", d: "Từ bản app(update)" },
     { s: "done", t: "Giao diện dạng card, chấm trạng thái máy ảnh màu", d: "Từ bản app(update)" },
-    { s: "test", t: "Giao diện tối hiện đại, bố cục 3 tab (Chụp / Ảnh / Cài đặt)", d: "Thanh điều hướng dưới cùng, bo góc lớn. Chưa build thử, cần kiểm tra qua GitHub Actions." },
-    { s: "test", t: "Tab Chụp: thẻ sự kiện gradient, số ảnh đã chụp, nút QR, đổi / tạo sự kiện" },
-    { s: "test", t: "Tab Chụp: chấm màu trạng thái máy ảnh, ảnh mới nhất, trạng thái gửi, màn hình trống khi chưa có ảnh" },
-    { s: "test", t: "Tab Ảnh: lưới ảnh đã chụp (60 ảnh mới nhất), bấm để xem lớn", d: "Kèm nút QR, gửi link dâu rể, xuất RAW." },
-    { s: "test", t: "Tab Chụp: preset màu + tự cân sáng nằm ngay trang chính", d: "Đã chuyển từ tab Cài đặt." },
+    { s: "test", t: "Giao diện tối hiện đại, bố cục 4 tab (Trang chủ / Chụp / Ảnh / Cài đặt)", d: "Thanh điều hướng dưới cùng, bo góc lớn. Chưa build thử, cần kiểm tra qua GitHub Actions." },
+    { s: "test", t: "Tab Trang chủ (dashboard): thẻ sự kiện gradient, số ảnh đã chụp, nút QR, đổi / tạo sự kiện" },
+    { s: "test", t: "Tab Trang chủ: chấm màu trạng thái máy ảnh, ảnh mới nhất, trạng thái gửi, màn hình trống khi chưa có ảnh" },
+    { s: "test", t: "Tab Ảnh: lưới ảnh đã chụp (60 ảnh mới nhất), bấm để xem lớn", d: "Kèm nút QR, gửi link chọn ảnh, xuất RAW." },
+    { s: "test", t: "Tab Trang chủ: preset màu + tự cân sáng nằm ngay trang chính", d: "Đã chuyển từ tab Cài đặt." },
     { s: "test", t: "Tab Cài đặt: cài đặt tài khoản & máy chủ" },
-    { s: "test", t: "Live view: xem trực tiếp hình từ máy ảnh, bật/tắt bằng công tắc", d: "Chỉ chạy khi ở tab Chụp và app đang mở. Dùng handle live view của Sony, chưa thử trên a6500 thật." },
+    { s: "test", t: "Tab Chụp riêng: live view, thông số, histogram, zebra, lưới và nút chụp", d: "Tách khỏi trang chủ. Live view chỉ chạy khi đang ở tab Chụp và app đang mở." },
+    { s: "test", t: "Nhật ký (log): xem, copy, chia sẻ, xoá ngay trong tab Cài đặt", d: "Ghi kết nối USB, lệnh PTP lỗi, trạng thái, live view, thông số máy. Dùng để gửi lại cho người hỗ trợ chẩn đoán." },
+    { s: "test", t: "Kết nối máy ảnh bền hơn: tự dọn lỗi USB thoáng qua, tự kết nối lại, không cần rút cáp", d: "Sửa lỗi hay báo mất kết nối khi chuyển tab. Thông báo lỗi giờ kèm tên lỗi để chẩn đoán." },
+    { s: "test", t: "Live view tự thử lại và báo lý do khi chưa có hình", d: "Lần trước máy không hiển thị live view dù chụp được. Bản này hiện mã lỗi / trạng thái trên màn hình để chẩn đoán." },
     { s: "test", t: "Thông số như trên máy ảnh: chế độ, khẩu độ, tốc độ, ISO, EV" },
     { s: "test", t: "Histogram trên live view (độ sáng Y / RGB, chạm để đổi), có công tắc bật/tắt", d: "Tính từ hình live view nên chỉ gần đúng, không phải số liệu RAW." },
     { s: "test", t: "Zebra trên live view: sọc đỏ = cháy sáng, xanh dương = tối bệt" },
@@ -96,7 +99,7 @@ const FEATURES = [
   ]},
   { group: "🌐 Trang web", items: [
     { s: "done", t: "Trang khách (g.html): xem ảnh, tự cập nhật, tải ảnh", d: "Không cần cài app hay đăng nhập." },
-    { s: "done", t: "Trang dâu rể (pick.html): thả tim, ghi chú, gửi lựa chọn" },
+    { s: "done", t: "Trang chọn ảnh (pick.html): thả tim, ghi chú, gửi lựa chọn" },
     { s: "done", t: "Tự deploy lên GitHub Pages bằng GitHub Actions" },
   ]},
   { group: "☁️ Hạ tầng", items: [
@@ -117,6 +120,8 @@ const FEATURES = [
 
 // Thêm bản mới lên ĐẦU mảng.
 const BUILDS = [
+  { version: "0.1", code: 1, date: "2026-12-11", commit: "pending", title: "Tách tab Chụp, bỏ chữ dâu rể, chẩn đoán live view",
+    notes: ["Thêm tab Chụp riêng; Trang chủ chỉ còn dashboard", "Đổi chữ chung cho mọi loại buổi chụp, bỏ 'dâu rể'", "Live view tự thử lại, hiện mã lỗi máy trả về", "Kết nối bền hơn, tự kết nối lại khi lỗi", "Thêm nhật ký (log) xem/copy trong Cài đặt", "Chưa build thử"] },
   { version: "0.1", code: 1, date: "2026-12-10", commit: "tính năng mới", title: "Sửa nút + Live view + chụp từ xa",
     notes: ["Sửa lỗi các nút không bấm được", "Chuyển preset màu lên trang Chụp", "Thêm Live view, histogram, thông số máy ảnh và nút chụp từ xa", "Zebra, lưới bố cục, chỉnh thông số từ xa", "Import preset .cube / .json", "Duyệt ảnh trước khi gửi khách, xem ảnh toàn màn hình", "Chưa thử trên a6500 thật, chưa build thử cục bộ"] },
   { version: "0.1", code: 1, date: "2026-12-10", commit: "68ea3f7", title: "Giao diện tối hiện đại",
@@ -124,7 +129,7 @@ const BUILDS = [
   { version: "0.1", code: 1, date: "2026-12-10", commit: "fc0d57b", title: "Icon + giao diện mới",
     notes: ["Thêm icon app (adaptive, themed icon)", "Giao diện card bo góc, bỏ thanh tiêu đề đen", "Chấm màu trạng thái máy ảnh", "Chưa build thử cục bộ, cần kiểm tra qua GitHub Actions"] },
   { version: "0.1", code: 1, date: "2026-12-10", commit: "757042f", title: "Bản đầu tiên",
-    notes: ["Kết nối a6500, nhận ảnh, xử lý & gửi lên Supabase", "Trang khách + trang chọn ảnh cho dâu rể", "Xuất RAW ảnh được chọn"] },
+    notes: ["Kết nối a6500, nhận ảnh, xử lý & gửi lên Supabase", "Trang khách + trang chọn ảnh", "Xuất RAW ảnh được chọn"] },
 ];
 /* ========================================================================= */
 

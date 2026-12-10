@@ -112,7 +112,7 @@ object Supa {
         check(request("POST", "${base(ctx)}/rest/v1/photos?on_conflict=event_id,file_name", h2, row.toString().toByteArray()))
     }
 
-    /** Danh sách (tên file, ghi chú) các ảnh dâu rể đã thả tim. */
+    /** Danh sách (tên file, ghi chú) các ảnh đã được thả tim. */
     fun pickedPhotos(ctx: Context, eventId: String): List<Pair<String, String>> {
         val arr = JSONArray(check(request(
             "GET",
