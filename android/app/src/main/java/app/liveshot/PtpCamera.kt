@@ -87,6 +87,9 @@ class PtpCamera(private val conn: UsbDeviceConnection, private val intf: UsbInte
         epOut = o ?: throw PtpException("Không tìm thấy cổng dữ liệu ra (bulk OUT)")
         epEvent = e
         if (!conn.claimInterface(intf, true)) throw PtpException("Không chiếm được cổng USB của máy ảnh")
+        // Phiên trước có thể để lại cổng ở trạng thái treo
+        clearHalt(epIn)
+        clearHalt(epOut)
     }
 
     // ------------------------------------------------------------------ low level
@@ -95,7 +98,11 @@ class PtpCamera(private val conn: UsbDeviceConnection, private val intf: UsbInte
         var off = 0
         while (off < data.size) {
             val n = conn.bulkTransfer(epOut, data, off, minOf(16384, data.size - off), 5000)
-            if (n < 0) throw PtpException("Lỗi gửi lệnh qua USB")
+            if (n < 0) {
+                AppLog.d("usb", "Ghi lệnh xuống máy ảnh lỗi (bulk OUT trả $n)")
+                clearHalt(epOut)
+                throw PtpException("Lỗi gửi lệnh qua USB")
+            }
             off += n
         }
     }
@@ -103,15 +110,41 @@ class PtpCamera(private val conn: UsbDeviceConnection, private val intf: UsbInte
     private fun readPacket(timeoutMs: Int = 15000): Int {
         var n: Int
         var tries = 0
+        val t0 = System.currentTimeMillis()
         do {
             n = conn.bulkTransfer(epIn, buf, buf.size, timeoutMs)
             tries++
         } while (n == 0 && tries < 4) // bỏ qua gói rỗng (ZLP)
         if (n < 0) {
-            AppLog.d("usb", "Đọc từ máy ảnh lỗi/hết giờ chờ (${timeoutMs}ms)")
+            val took = System.currentTimeMillis() - t0
+            AppLog.d("usb", "Đọc từ máy ảnh lỗi sau ${took}ms (giới hạn ${timeoutMs}ms)" +
+                if (took < timeoutMs / 2) " — lỗi tức thì, nhiều khả năng cổng bị STALL" else " — hết giờ chờ")
+            // Cổng USB có thể đang bị STALL: gỡ trạng thái treo để các lệnh sau còn chạy được.
+            clearHalt(epIn)
             throw PtpException("Máy ảnh không phản hồi")
         }
         return n
+    }
+
+    /** Gỡ trạng thái treo (STALL/halt) của một cổng USB. */
+    private fun clearHalt(ep: UsbEndpoint) {
+        try {
+            // CLEAR_FEATURE(ENDPOINT_HALT) gửi tới cổng
+            val r = conn.controlTransfer(0x02, 0x01, 0, ep.address, null, 0, 1000)
+            AppLog.d("usb", "Clear halt ep%d → %d".format(ep.endpointNumber, r))
+        } catch (e: Exception) {
+            AppLog.e("usb", "Clear halt lỗi", e)
+        }
+    }
+
+    /** Yêu cầu reset thiết bị theo chuẩn PTP (Still Image class). */
+    private fun deviceReset() {
+        try {
+            val r = conn.controlTransfer(0x21, 0x66, 0, intf.id, null, 0, 2000)
+            AppLog.d("usb", "PTP device reset → $r")
+        } catch (e: Exception) {
+            AppLog.e("usb", "Device reset lỗi", e)
+        }
     }
 
     private fun sendCommand(code: Int, params: IntArray) {
@@ -209,7 +242,17 @@ class PtpCamera(private val conn: UsbDeviceConnection, private val intf: UsbInte
     // ------------------------------------------------------------------ Sony
 
     fun openSony() {
-        var r = call(OC_OPEN_SESSION, intArrayOf(1))
+        var r = try {
+            call(OC_OPEN_SESSION, intArrayOf(1))
+        } catch (e: PtpException) {
+            // Máy đang kẹt từ phiên trước: reset rồi thử lại một lần
+            AppLog.d("ptp", "Mở phiên lần đầu lỗi (${e.message}), thử reset thiết bị")
+            deviceReset()
+            Thread.sleep(800)
+            clearHalt(epIn)
+            clearHalt(epOut)
+            call(OC_OPEN_SESSION, intArrayOf(1))
+        }
         if (r.code == SESSION_ALREADY_OPEN) {
             call(OC_CLOSE_SESSION)
             r = call(OC_OPEN_SESSION, intArrayOf(1))

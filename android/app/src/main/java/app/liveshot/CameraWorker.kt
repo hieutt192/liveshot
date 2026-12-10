@@ -45,6 +45,7 @@ class CameraWorker(
     private var lastLive = 0L
     private var liveFail = 0
     private var loggedProps = false
+    private var liveActive = false
     private var loggedFrame = false
 
     /** Chạy một hàm gọi lại của giao diện; lỗi trong giao diện không được làm sập kết nối máy ảnh. */
@@ -110,6 +111,15 @@ class CameraWorker(
     /** Một vòng làm việc: chụp từ xa, đổi thông số, đọc sự kiện/thông số, nhận ảnh, lấy live view. */
     private fun step(c: PtpCamera) {
         var pending = false
+        // Bật/tắt live view: khi bật lại thì khởi động lại luồng hình từ đầu.
+        if (liveOn != liveActive) {
+            liveActive = liveOn
+            liveFail = 0
+            lastLive = 0L
+            loggedFrame = false
+            AppLog.d("live", if (liveOn) "Bật live view" else "Tắt live view")
+            if (liveOn) c.enableLiveView()
+        }
         if (shootRequested) {
             shootRequested = false
             try {
@@ -165,9 +175,11 @@ class CameraWorker(
                 liveFail++
                 loggedFrame = false
                 if (liveFail == 1 || liveFail % 10 == 0) AppLog.d("live", "Lần $liveFail chưa có hình: ${c.lastLiveInfo}")
+                if (liveFail <= 3) Thread.sleep(250) // lỗi thoáng qua: cho máy ảnh thở một chút
                 // Không bỏ cuộc: cứ thử lại chậm dần, báo lý do để người dùng biết cần chỉnh gì.
-                if (liveFail == 2 || liveFail % 10 == 0) c.enableLiveView()
-                if (liveFail == 1 || liveFail % 3 == 0) {
+                if (liveFail == 1 || liveFail % 10 == 0) c.enableLiveView()
+                // Chỉ báo khi lỗi kéo dài, tránh làm mất hình live view vì một lần trượt thoáng qua.
+                if (liveFail == 3 || (liveFail > 3 && liveFail % 3 == 0)) {
                     val st = lvStatus?.let { " · trạng thái live view = $it" } ?: ""
                     safe { onLiveDiag?.invoke(c.lastLiveInfo + st) }
                 }

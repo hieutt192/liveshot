@@ -429,7 +429,12 @@ class MainActivity : Activity() {
         liveSwitch.setOnCheckedChangeListener { _, on ->
             liveEnabled = on
             syncLive()
-            if (!on) showLiveHint("Live view đang tắt")
+            val w = worker
+            when {
+                !on -> showLiveHint("Live view đang tắt")
+                w == null || !w.isAlive -> showLiveHint("Chưa kết nối máy ảnh")
+                else -> showLiveHint("Đang bật live view…")
+            }
         }
         val histSwitch = Switch(this)
         histSwitch.text = "Histogram  "
@@ -811,7 +816,7 @@ class MainActivity : Activity() {
     private fun pickProp(code: Int) {
         val pr = latestProps[code]
         val w = worker
-        if (w == null || !w.isAlive || pr == null || pr.allowed.isEmpty() || !pr.writable) {
+        if (w == null || !w.isAlive || pr == null || pr.allowed.isEmpty()) {
             toast("Chưa đổi được thông số này. Hãy kiểm tra đã kết nối máy ảnh và núm chế độ (M/A/S/P) cho phép chỉnh.")
             return
         }
@@ -895,7 +900,6 @@ class MainActivity : Activity() {
         liveCard.addView(uploadInfo)
         liveCard.addView(countInfo)
         shoot.addView(liveCard, cardParams())
-        shoot.addView(buildPresetCard(), cardParams())
         pages.add(page(shoot))
 
         // ================= Trang 2: CHỤP (live view + nút chụp) =================
@@ -903,6 +907,7 @@ class MainActivity : Activity() {
         capture.orientation = LinearLayout.VERTICAL
         capture.addView(header("Chụp", "Live view & điều khiển máy ảnh"))
         capture.addView(buildLiveCard(), cardParams())
+        capture.addView(buildPresetCard(), cardParams())
         pages.add(page(capture))
 
         // ================= Trang 3: ẢNH =================
