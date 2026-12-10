@@ -1,5 +1,9 @@
 # LiveShot: giao ảnh sự kiện tức thì (bản đầu cho Sony a6500 + Android)
 
+> **LiveShot** là app Android giao ảnh sự kiện ngay khi vừa chụp. Cắm máy Sony a6500 vào điện thoại, mỗi tấm vừa bấm máy được gửi thẳng lên một trang web riêng.
+> Khách quét mã QR là **xem và tải ảnh** trên điện thoại của mình, **không cần cài app hay đăng nhập**.
+> Sau sự kiện, cô dâu chú rể nhận một link riêng để chọn những tấm muốn chỉnh. App tự gom đúng các file RAW đó cho bạn, không phải dò số file bằng tay.
+
 Cách hoạt động: **a6500 → cáp OTG → điện thoại Android (app LiveShot) → Supabase → khách quét QR xem ảnh**
 
 | Phần | Thư mục | Chạy ở đâu |
@@ -59,17 +63,43 @@ Bạn không cần cài Android Studio: GitHub sẽ tự build file APK giúp b�
 Cáp cần dùng: **OTG USB-C (hoặc Micro-USB, tuỳ cổng điện thoại) sang Micro-USB** cho a6500. Cắm vào thì Android sẽ hỏi "Mở LiveShot?", bạn bấm OK.
 Khi dòng trạng thái hiện **✅ Đã kết nối** là có thể chụp.
 
-## Quy trình một buổi chụp
+## Hướng dẫn sử dụng
 
-1. Bấm **➕ Sự kiện mới**, đặt tên, ví dụ "Cưới Minh & Lan".
-2. Bấm **📱 Mã QR cho khách**, rồi chụp màn hình hoặc chia sẻ link để in QR đặt lên bàn tiệc.
-3. Chụp như bình thường. Mỗi tấm sẽ:
-   - được lưu bản gốc JPG + ARW trên điện thoại (`Android/data/app.liveshot/files/events/...`)
-   - được thu về 2048px, áp preset màu rồi gửi lên mạng. Khách thấy ảnh sau vài giây, trang tự cập nhật.
-   - Nếu mất mạng, ảnh nằm trong hàng chờ và tự gửi lại khi có mạng.
-4. Sau tiệc, bấm **💌 Gửi link chọn ảnh cho dâu rể**. Hai bạn sẽ thả tim, ghi chú rồi bấm "Gửi lựa chọn".
-5. Bấm **📂 Xuất RAW ảnh dâu rể đã chọn**. App chép đúng các file `.ARW` được chọn vào `Download/LiveShot/<tên sự kiện>/`, kèm `danh-sach-anh-chon.txt` chứa ghi chú.
-   Sau đó cắm điện thoại vào máy tính, chép thư mục này ra rồi mở bằng Lightroom.
+> Đã làm xong Bước 1 đến Bước 4 ở trên? Dưới đây là cách dùng app trong một buổi chụp thực tế.
+
+### 🗓 Trước buổi chụp
+
+1. **Chỉnh máy ảnh** như ở Bước 4: USB Connection = PC Remote, USB Power Supply = Off, Quality = RAW & JPEG.
+2. Mở LiveShot, bấm **➕ Sự kiện mới** rồi đặt tên, ví dụ `Cưới Minh & Lan`.
+3. Bấm **📱 Mã QR cho khách**. Chụp màn hình hoặc chia sẻ link để in QR đặt lên các bàn tiệc.
+4. Chọn **preset màu** cho ảnh gửi khách và bật **Tự cân sáng** nếu cần.
+
+### 📸 Trong buổi chụp
+
+1. Cắm máy ảnh vào điện thoại bằng cáp OTG. Khi được hỏi "Mở LiveShot?", bấm **OK**.
+2. Thấy dòng **✅ Đã kết nối** thì cứ chụp như bình thường.
+3. Mỗi tấm chụp sẽ được xử lý tự động:
+
+| Việc | Chi tiết |
+|---|---|
+| 💾 Lưu bản gốc | JPG + ARW nằm trên điện thoại (`Android/data/app.liveshot/files/events/...`) |
+| ☁️ Gửi lên mạng | Thu về 2048px, áp preset màu rồi gửi. Khách thấy ảnh sau vài giây, trang tự cập nhật |
+| 📴 Mất mạng | Ảnh nằm trong hàng chờ và tự gửi lại khi có mạng |
+
+> ⚠️ **Nhớ chọn đúng sự kiện trước khi chụp.** Nếu chưa chọn sự kiện nào, ảnh chỉ lưu trên điện thoại chứ không gửi cho khách.
+>
+> 🔋 Giữ app mở suốt buổi chụp (app đã tự bật chế độ không tắt màn hình) và nên cắm sạc dự phòng cho điện thoại.
+
+### 💌 Sau buổi chụp
+
+1. Bấm **💌 Gửi link chọn ảnh cho dâu rể** và gửi qua Zalo hoặc Messenger.
+2. Cô dâu chú rể mở link, bấm **♥** vào ảnh muốn chỉnh, thêm ghi chú nếu cần, rồi bấm **Gửi lựa chọn**.
+3. Bạn bấm **📂 Xuất RAW ảnh dâu rể đã chọn**. App chép đúng các file `.ARW` được chọn vào `Download/LiveShot/<tên sự kiện>/`, kèm `danh-sach-anh-chon.txt` chứa ghi chú.
+4. Cắm điện thoại vào máy tính, chép thư mục này ra rồi mở bằng **Lightroom** để chỉnh.
+
+### 🧹 Dọn dẹp
+
+Supabase miễn phí chứa được khoảng 2.000 ảnh. Hãy xoá sự kiện cũ (Supabase → Table Editor → `events`) khi không cần nữa.
 
 ---
 

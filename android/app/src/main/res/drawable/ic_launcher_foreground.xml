@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ống kính máy ảnh + chấm "live" (vùng an toàn: vòng tròn 66dp ở giữa) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M30,54a24,24 0 1,0 48,0a24,24 0 1,0 -48,0z" />
+    <path android:fillColor="#1E2A4A"
+        android:pathData="M36,54a18,18 0 1,0 36,0a18,18 0 1,0 -36,0z" />
+    <path android:fillColor="#FF4D6D"
+        android:pathData="M42,54a12,12 0 1,0 24,0a12,12 0 1,0 -24,0z" />
+    <path android:fillColor="#CCFFFFFF"
+        android:pathData="M45,49a4,4 0 1,0 8,0a4,4 0 1,0 -8,0z" />
+    <path android:fillColor="#FF4D6D"
+        android:strokeColor="#FFFFFF" android:strokeWidth="1.5"
+        android:pathData="M69,35a5,5 0 1,0 10,0a5,5 0 1,0 -10,0z" />
+</vector>
