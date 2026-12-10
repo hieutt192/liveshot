@@ -122,7 +122,7 @@ const FEATURES = [
 
 // Thêm bản mới lên ĐẦU mảng.
 const BUILDS = [
-  { version: "0.1", code: 1, date: "2026-12-11", commit: "pending", title: "Gỡ Clear Halt gây lỗi kết nối",
+  { version: "0.1", code: 1, date: "2026-12-11", commit: "af1108a", title: "Gỡ Clear Halt gây lỗi kết nối",
     notes: ["Bỏ lệnh Clear Halt gửi khi vừa kết nối (làm máy ảnh không phản hồi)", "Chỉ đặt lại cổng bằng SET_INTERFACE sau khi có lỗi", "Live view lấy hình chậm lại 120ms/khung cho đỡ quá tải máy", "Chưa build thử"] },
   { version: "0.1", code: 1, date: "2026-12-11", commit: "4231320", title: "Sửa cổng USB bị treo khi live view",
     notes: ["Clear halt cổng USB khi đọc/ghi lỗi, reset PTP khi mở phiên lỗi", "Live view chỉ báo lỗi sau 3 lần trượt liên tiếp, không làm mất hình thoáng qua", "Cho phép chỉnh ISO/EV dù máy báo chỉ-đọc, tự thử", "Chưa build thử"] },
