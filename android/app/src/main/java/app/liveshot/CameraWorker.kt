@@ -20,6 +20,19 @@ class CameraWorker(
 ) : Thread("camera") {
 
     @Volatile var running = true
+    /** Bật để liên tục lấy hình live view gửi về giao diện. */
+    @Volatile var liveOn = false
+    /** Đặt true để bấm chụp từ xa. */
+    @Volatile var shootRequested = false
+    @Volatile var onLive: ((ByteArray) -> Unit)? = null
+    @Volatile var onInfo: ((Map<Int, SonyProps.Prop>) -> Unit)? = null
+    private val setQueue = java.util.concurrent.ConcurrentLinkedQueue<Triple<Int, Int, Int>>()
+
+    /** Xếp lệnh đổi thông số (mã thuộc tính, giá trị, kiểu dữ liệu) để luồng máy ảnh gửi đi. */
+    fun requestSet(prop: Int, value: Int, type: Int) {
+        setQueue.add(Triple(prop, value, type))
+    }
+    @Volatile var onLiveStopped: (() -> Unit)? = null
     private var lastName = ""
 
     override fun run() {
@@ -44,20 +57,60 @@ class CameraWorker(
             c.openSony()
             onStatus("✅ Đã kết nối ${device.productName ?: "máy ảnh Sony"}. Cứ chụp, ảnh sẽ tự về.")
             var lastPoll = 0L
+            var lastLive = 0L
+            var liveFail = 0
             while (running) {
                 var pending = false
-                val ev = c.pollEvent(150)
+                if (shootRequested) {
+                    shootRequested = false
+                    try {
+                        c.shoot()
+                        onStatus("📸 Đã bấm chụp, đang chờ ảnh về…")
+                    } catch (e: PtpException) {
+                        onStatus("⚠️ Không chụp được: ${e.message}")
+                    }
+                }
+                while (true) {
+                    val t = setQueue.poll() ?: break
+                    try {
+                        c.setProp(t.first, t.second, t.third)
+                        onStatus("✅ Đã gửi lệnh đổi thông số")
+                        lastPoll = 0L // đọc lại thông số ngay
+                    } catch (e: PtpException) {
+                        onStatus("⚠️ Không đổi được thông số: ${e.message}")
+                    }
+                }
+                val ev = c.pollEvent(if (liveOn) 10 else 150)
                 if (ev != null && (ev.code == PtpCamera.EC_SONY_OBJECT_ADDED || ev.code == PtpCamera.EC_OBJECT_ADDED)) {
                     pending = true
                 }
                 val now = System.currentTimeMillis()
                 if (!pending && now - lastPoll > 600) {
                     lastPoll = now
-                    val n = c.objectsInMemory()
-                    if (n != null && n > 0x8000) pending = true
+                    val props = c.readProps()
+                    if (props != null) {
+                        onInfo?.invoke(props)
+                        val n = props[PtpCamera.DPC_SONY_OBJECT_IN_MEMORY]?.cur
+                        if (n != null && n > 0x8000) pending = true
+                    }
                 }
-                if (pending) drain(c)
-                else if (!c.hasEventEndpoint) Thread.sleep(150)
+                if (pending) {
+                    drain(c)
+                } else if (liveOn && now - lastLive > 80) {
+                    lastLive = now
+                    val frame = try { c.liveViewFrame() } catch (e: PtpException) { null }
+                    if (frame != null) {
+                        liveFail = 0
+                        onLive?.invoke(frame)
+                    } else if (++liveFail >= 5) {
+                        liveFail = 0
+                        liveOn = false
+                        onStatus("⚠️ Máy ảnh chưa trả hình live view. Hãy để máy ở chế độ chụp ảnh (không phải xem lại / menu).")
+                        onLiveStopped?.invoke()
+                    }
+                } else if (!c.hasEventEndpoint && !liveOn) {
+                    Thread.sleep(150)
+                }
             }
         } catch (e: Exception) {
             if (running) onStatus("⚠️ Mất kết nối máy ảnh: ${e.message}. Hãy rút cáp ra cắm lại.")

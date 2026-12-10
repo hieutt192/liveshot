@@ -32,6 +32,9 @@ object Store {
         return File(base, "events/$eventId").apply { mkdirs() }
     }
 
+    /** Ảnh đã xử lý đang chờ người chụp duyệt trước khi gửi khách. */
+    fun holdDir(ctx: Context): File = File(ctx.filesDir, "hold").apply { mkdirs() }
+
     /** Hàng chờ ảnh đã xử lý, chưa gửi lên mạng (giữ lại kể cả khi tắt app). */
     fun queueDir(ctx: Context): File = File(ctx.filesDir, "queue").apply { mkdirs() }
 }

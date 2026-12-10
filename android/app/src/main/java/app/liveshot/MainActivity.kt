@@ -11,7 +11,9 @@ import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.content.res.ColorStateList
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.graphics.Typeface
@@ -21,6 +23,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -36,6 +39,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import com.google.zxing.BarcodeFormat
@@ -71,6 +75,7 @@ class MainActivity : Activity() {
                     stopWorker()
                     permissionAsked = false
                     setCam("Máy ảnh đã ngắt kết nối")
+                    showLiveHint("Chưa kết nối máy ảnh")
                 }
             }
         }
@@ -96,12 +101,21 @@ class MainActivity : Activity() {
         Uploader.listener = { s -> runOnUiThread { uploadInfo.text = s } }
         Uploader.start(applicationContext)
         refreshEventInfo()
+        refreshReview()
         if (Store.supabaseUrl(this).isEmpty()) showSettings()
     }
 
     override fun onResume() {
         super.onResume()
+        resumed = true
         connectCamera()
+        syncLive()
+    }
+
+    override fun onPause() {
+        resumed = false
+        syncLive()
+        super.onPause()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -145,7 +159,28 @@ class MainActivity : Activity() {
             { file, eventId -> onCameraFile(file, eventId) },
             { s -> setCam(s) }
         )
+        w.onLive = { bytes ->
+            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inMutable = true })
+            if (bmp != null) {
+                if (histEnabled) histView.compute(bmp)
+                if (zebraOn) applyZebra(bmp)
+                runOnUiThread {
+                    liveImg.setImageBitmap(bmp)
+                    liveHint.visibility = View.GONE
+                    if (histEnabled) {
+                        histView.visibility = View.VISIBLE
+                        histView.invalidate()
+                    }
+                }
+            }
+        }
+        w.onInfo = { m -> runOnUiThread { showInfo(m) } }
+        w.onLiveStopped = {
+            runOnUiThread { liveSwitch.isChecked = false }
+            showLiveHint("Máy ảnh chưa trả hình live view")
+        }
         worker = w
+        syncLive()
         w.start()
     }
 
@@ -166,19 +201,24 @@ class MainActivity : Activity() {
             setCam("⚠️ Chưa chọn sự kiện: ảnh chỉ lưu trên điện thoại, chưa gửi khách")
             return
         }
-        val presetIdx = (Store.get(this, "preset").toIntOrNull() ?: 1).coerceIn(0, ImageProc.PRESETS.size - 1)
         val auto = Store.get(this, "auto") != "0"
+        val review = Store.get(this, "review") == "1"
         val appCtx = applicationContext
         processor.execute {
             try {
+                val preset = Presets.selected(appCtx)
                 val base = file.nameWithoutExtension
-                val queue = Store.queueDir(appCtx)
-                val tmp = File(queue, "${eventId}__${base}.tmp")
-                ImageProc.process(file, tmp, ImageProc.PRESETS[presetIdx], auto)
-                val dst = File(queue, "${eventId}__${base}.jpg")
+                val outDir = if (review) Store.holdDir(appCtx) else Store.queueDir(appCtx)
+                val tmp = File(outDir, "${eventId}__${base}.tmp")
+                ImageProc.process(file, tmp, preset, auto)
+                val dst = File(outDir, "${eventId}__${base}.jpg")
                 tmp.renameTo(dst)
-                showPreview(dst)
-                Uploader.kick()
+                if (review) {
+                    refreshReview()
+                } else {
+                    showPreview(dst)
+                    Uploader.kick()
+                }
             } catch (e: Exception) {
                 setCam("Lỗi xử lý ảnh ${file.name}: ${e.message}")
             }
@@ -260,6 +300,7 @@ class MainActivity : Activity() {
         b.setTextColor(fg)
         b.setTypeface(b.typeface, Typeface.BOLD)
         b.background = RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), shape(fill, 14, stroke), shape(Color.WHITE, 14))
+        b.setOnClickListener { onClick() }
         return b
     }
 
@@ -271,6 +312,23 @@ class MainActivity : Activity() {
     }
 
     private lateinit var camDot: View
+    private lateinit var liveImg: ImageView
+    private lateinit var liveHint: TextView
+    private lateinit var liveSwitch: Switch
+    private lateinit var histView: HistogramView
+    private lateinit var gridOverlay: GridOverlay
+    private lateinit var infoMode: TextView
+    private val infoViews = HashMap<Int, TextView>()
+    private var latestProps: Map<Int, SonyProps.Prop> = emptyMap()
+    private var zebraOn = false
+    private lateinit var presetSpinner: Spinner
+    private lateinit var reviewCard: LinearLayout
+    private lateinit var reviewImg: ImageView
+    private lateinit var reviewCount: TextView
+    private var gridFiles: List<File> = emptyList()
+    private var histEnabled = true
+    private var liveEnabled = true
+    private var resumed = false
     private lateinit var heroStat: TextView
     private lateinit var emptyHint: TextView
     private lateinit var grid: GridLayout
@@ -308,6 +366,412 @@ class MainActivity : Activity() {
         return header
     }
 
+    private fun chip(text: String, onClick: (TextView) -> Unit): TextView {
+        val t = label(12f, true, col(R.color.muted))
+        t.text = text
+        t.gravity = Gravity.CENTER
+        t.setPadding(dp(14), dp(8), dp(14), dp(8))
+        t.background = shape(col(R.color.field), 16, col(R.color.line))
+        t.setOnClickListener { onClick(t) }
+        return t
+    }
+
+    private fun setChip(t: TextView, on: Boolean) {
+        t.background = shape(if (on) col(R.color.primary) else col(R.color.field), 16, if (on) col(R.color.primary) else col(R.color.line))
+        t.setTextColor(if (on) Color.WHITE else col(R.color.muted))
+    }
+
+    private fun infoCell(code: Int?): TextView {
+        val t = label(13f, true, Color.WHITE)
+        t.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        t.gravity = Gravity.CENTER
+        t.setPadding(dp(2), dp(9), dp(2), dp(9))
+        t.text = "--"
+        if (code != null) {
+            infoViews[code] = t
+            t.setOnClickListener { pickProp(code) }
+        }
+        return t
+    }
+
+    /** Màn hình xem trực tiếp như trên máy ảnh + thông số (chạm để đổi) + nút chụp. */
+    private fun buildLiveCard(): View {
+        val c = card()
+        val top = LinearLayout(this)
+        top.orientation = LinearLayout.HORIZONTAL
+        top.gravity = Gravity.CENTER_VERTICAL
+        val cap = caption("Live view")
+        cap.setPadding(0, 0, 0, 0)
+        top.addView(cap, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        liveSwitch = Switch(this)
+        liveSwitch.isChecked = liveEnabled
+        liveSwitch.setOnCheckedChangeListener { _, on ->
+            liveEnabled = on
+            syncLive()
+            if (!on) showLiveHint("Live view đang tắt")
+        }
+        val histSwitch = Switch(this)
+        histSwitch.text = "Histogram  "
+        histSwitch.textSize = 12f
+        histSwitch.setTextColor(col(R.color.muted))
+        histSwitch.isChecked = histEnabled
+        histSwitch.setOnCheckedChangeListener { _, on ->
+            histEnabled = on
+            histView.visibility = if (on && liveImg.drawable != null) View.VISIBLE else View.INVISIBLE
+        }
+        top.addView(histSwitch)
+        liveSwitch.text = "Live  "
+        liveSwitch.textSize = 12f
+        liveSwitch.setTextColor(col(R.color.muted))
+        top.addView(liveSwitch)
+        c.addView(top)
+
+        val w = resources.displayMetrics.widthPixels - dp(32 + 32)
+        val box = FrameLayout(this)
+        box.background = shape(0xFF000000.toInt(), 14)
+        box.clipToOutline = true
+        box.outlineProvider = object : android.view.ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: android.graphics.Outline) {
+                outline.setRoundRect(0, 0, view.width, view.height, dp(14).toFloat())
+            }
+        }
+        liveImg = ImageView(this)
+        liveImg.scaleType = ImageView.ScaleType.FIT_CENTER
+        box.addView(liveImg, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        gridOverlay = GridOverlay(this)
+        box.addView(gridOverlay, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        liveHint = label(13f, false, col(R.color.muted))
+        liveHint.gravity = Gravity.CENTER
+        liveHint.text = "Chưa kết nối máy ảnh"
+        box.addView(liveHint, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+
+        // Thanh thông số: chạm vào từng ô để đổi giá trị
+        infoViews.clear()
+        val bar = LinearLayout(this)
+        bar.orientation = LinearLayout.HORIZONTAL
+        bar.setBackgroundColor(0x99000000.toInt())
+        infoMode = infoCell(null)
+        infoMode.visibility = View.GONE
+        bar.addView(infoMode, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.6f))
+        for (code in listOf(PtpCamera.DPC_APERTURE, PtpCamera.DPC_SONY_SHUTTER, PtpCamera.DPC_SONY_ISO, PtpCamera.DPC_EXPOSURE_BIAS)) {
+            bar.addView(infoCell(code), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        box.addView(bar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+
+        histView = HistogramView(this)
+        histView.visibility = View.INVISIBLE
+        box.addView(histView, FrameLayout.LayoutParams(dp(132), dp(64), Gravity.BOTTOM or Gravity.START).apply {
+            leftMargin = dp(8)
+            bottomMargin = dp(44)
+        })
+        c.addView(box, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, w * 2 / 3).apply { topMargin = dp(10) })
+
+        val hint = label(11f, false, col(R.color.muted))
+        hint.text = "Chạm vào khẩu độ, tốc độ, ISO hoặc EV để đổi (thử nghiệm)."
+        hint.setPadding(0, dp(6), 0, 0)
+        c.addView(hint)
+
+        // Công cụ hỗ trợ: zebra + lưới
+        val tools = LinearLayout(this)
+        tools.orientation = LinearLayout.HORIZONTAL
+        val zebraChip = chip("Zebra") { t -> zebraOn = !zebraOn; setChip(t, zebraOn) }
+        setChip(zebraChip, zebraOn)
+        val gridChip = chip("Lưới: Tắt") { t ->
+            gridOverlay.mode = (gridOverlay.mode + 1) % GridOverlay.MODES.size
+            t.text = "Lưới: " + GridOverlay.MODES[gridOverlay.mode]
+            setChip(t, gridOverlay.mode != 0)
+        }
+        setChip(gridChip, false)
+        tools.addView(zebraChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        tools.addView(gridChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(8) })
+        c.addView(tools, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+        val zh = label(11f, false, col(R.color.muted))
+        zh.text = "Zebra: sọc đỏ = vùng cháy sáng, xanh dương = vùng tối bệt."
+        zh.setPadding(0, dp(6), 0, 0)
+        c.addView(zh)
+
+        // Nút chụp tròn
+        val shutter = TextView(this)
+        shutter.gravity = Gravity.CENTER
+        shutter.text = "CHỤP"
+        shutter.textSize = 12f
+        shutter.setTextColor(Color.WHITE)
+        shutter.setTypeface(shutter.typeface, Typeface.BOLD)
+        val ring = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(col(R.color.accent))
+            setStroke(dp(4), Color.WHITE)
+        }
+        shutter.background = RippleDrawable(ColorStateList.valueOf(0x44FFFFFF), ring, null)
+        shutter.setOnClickListener { pressShutter() }
+        c.addView(shutter, LinearLayout.LayoutParams(dp(76), dp(76)).apply {
+            topMargin = dp(14)
+            gravity = Gravity.CENTER_HORIZONTAL
+        })
+        return c
+    }
+
+    /** Preset màu (có import), tự cân sáng và chế độ duyệt ảnh trước khi gửi. */
+    private fun buildPresetCard(): View {
+        val c = card()
+        c.addView(caption("Ảnh gửi khách"))
+        val l = label(13f, false, col(R.color.muted))
+        l.text = "Preset màu"
+        c.addView(l)
+        presetSpinner = Spinner(this)
+        presetSpinner.background = shape(col(R.color.field), 12, col(R.color.line))
+        presetSpinner.setPadding(dp(8), 0, dp(8), 0)
+        c.addView(presetSpinner, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(6) })
+        refreshPresetSpinner(null)
+        presetSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val list = Presets.all(this@MainActivity)
+                if (position in list.indices) Presets.select(this@MainActivity, list[position].name)
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.addButton(button("📥 Import (.cube / .json)", Kind.TONAL) { pickPresetFile() }, 8, 2f)
+        row.addButton(button("🗑 Xoá", Kind.OUTLINE) { deleteSelectedPreset() }, 8, 1f)
+        (row.getChildAt(1).layoutParams as LinearLayout.LayoutParams).leftMargin = dp(8)
+        c.addView(row)
+
+        val auto = CheckBox(this)
+        auto.text = "Tự cân sáng"
+        auto.setTextColor(col(R.color.text))
+        auto.isChecked = Store.get(this, "auto") != "0"
+        auto.setOnCheckedChangeListener { _, checked -> Store.put(this@MainActivity, "auto" to if (checked) "1" else "0") }
+        c.addView(auto, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+
+        val review = CheckBox(this)
+        review.text = "Duyệt ảnh trước khi gửi khách"
+        review.setTextColor(col(R.color.text))
+        review.isChecked = Store.get(this, "review") == "1"
+        review.setOnCheckedChangeListener { _, checked -> Store.put(this@MainActivity, "review" to if (checked) "1" else "0") }
+        c.addView(review)
+        return c
+    }
+
+    private fun refreshPresetSpinner(selectName: String?) {
+        val list = Presets.all(this)
+        presetSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, list.map { it.name })
+        val name = selectName ?: Presets.selected(this).name
+        presetSpinner.setSelection(list.indexOfFirst { it.name == name }.coerceAtLeast(0))
+        Presets.select(this, list.getOrElse(list.indexOfFirst { it.name == name }.coerceAtLeast(0)) { list[1] }.name)
+    }
+
+    private val reqPreset = 4711
+
+    private fun pickPresetFile() {
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT)
+        i.addCategory(Intent.CATEGORY_OPENABLE)
+        i.type = "*/*"
+        startActivityForResult(i, reqPreset)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data ?: return
+        if (requestCode != reqPreset || resultCode != RESULT_OK) return
+        bg {
+            var name = "preset"
+            contentResolver.query(uri, null, null, null, null)?.use { c ->
+                val i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (c.moveToFirst() && i >= 0) name = c.getString(i)
+            }
+            val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: throw IOException("Không đọc được file")
+            val n = Presets.import(this, name, bytes)
+            runOnUiThread { refreshPresetSpinner(n) }
+            toast("✅ Đã import preset \"$n\"")
+        }
+    }
+
+    private fun deleteSelectedPreset() {
+        val p = Presets.selected(this)
+        if (p.file == null) {
+            toast("Preset có sẵn không xoá được")
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Xoá preset \"${p.name}\"?")
+            .setPositiveButton("Xoá") { _, _ ->
+                Presets.delete(this, p)
+                Presets.select(this, ImageProc.PRESETS[1].name)
+                refreshPresetSpinner(ImageProc.PRESETS[1].name)
+            }
+            .setNegativeButton("Huỷ", null)
+            .show()
+    }
+
+    // ------------------------------------------------------------------ duyệt ảnh trước khi gửi
+
+    private fun buildReviewCard(): View {
+        val c = card()
+        reviewCard = c
+        c.visibility = View.GONE
+        reviewCount = caption("Chờ duyệt")
+        c.addView(reviewCount)
+        reviewImg = ImageView(this)
+        reviewImg.adjustViewBounds = true
+        reviewImg.scaleType = ImageView.ScaleType.CENTER_CROP
+        reviewImg.clipToOutline = true
+        reviewImg.outlineProvider = object : android.view.ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: android.graphics.Outline) {
+                outline.setRoundRect(0, 0, view.width, view.height, dp(14).toFloat())
+            }
+        }
+        c.addView(reviewImg, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.addButton(button("✅ Gửi", Kind.PRIMARY) { reviewApprove(false) }, 12, 1f)
+        row.addButton(button("🗑 Bỏ", Kind.OUTLINE) { reviewReject() }, 12, 1f)
+        (row.getChildAt(1).layoutParams as LinearLayout.LayoutParams).leftMargin = dp(8)
+        c.addView(row)
+        c.addButton(button("Gửi tất cả", Kind.TONAL) { reviewApprove(true) }, 8)
+        val note = label(11f, false, col(R.color.muted))
+        note.text = "“Bỏ” chỉ loại ảnh khỏi album khách; ảnh gốc vẫn còn trên điện thoại."
+        note.setPadding(0, dp(8), 0, 0)
+        c.addView(note)
+        return c
+    }
+
+    private fun holdList(): List<File> =
+        (Store.holdDir(this).listFiles()?.toList() ?: emptyList())
+            .filter { it.name.endsWith(".jpg") }
+            .sortedBy { it.lastModified() }
+
+    private fun refreshReview() {
+        val list = holdList()
+        runOnUiThread {
+            if (list.isEmpty()) {
+                reviewCard.visibility = View.GONE
+                return@runOnUiThread
+            }
+            reviewCard.visibility = View.VISIBLE
+            reviewCount.text = "CHỜ DUYỆT: ${list.size} ẢNH"
+        }
+        val first = list.firstOrNull() ?: return
+        Thread {
+            val bmp = PhotoViewer.decode(first, 1280)
+            runOnUiThread { if (bmp != null) reviewImg.setImageBitmap(bmp) }
+        }.start()
+    }
+
+    private fun reviewApprove(all: Boolean) {
+        val list = holdList()
+        if (list.isEmpty()) return
+        val queue = Store.queueDir(this)
+        for (f in if (all) list else list.take(1)) f.renameTo(File(queue, f.name))
+        Uploader.kick()
+        refreshReview()
+    }
+
+    private fun reviewReject() {
+        holdList().firstOrNull()?.delete()
+        refreshReview()
+    }
+
+    /** Vẽ sọc đỏ lên vùng cháy sáng và tô xanh vùng tối bệt trên khung live view. */
+    private fun applyZebra(b: Bitmap) {
+        val w = b.width
+        val h = b.height
+        val px = IntArray(w * h)
+        b.getPixels(px, 0, w, 0, 0, w, h)
+        for (y in 0 until h) {
+            val row = y * w
+            for (x in 0 until w) {
+                val p = px[row + x]
+                val l = (299 * ((p shr 16) and 0xff) + 587 * ((p shr 8) and 0xff) + 114 * (p and 0xff)) / 1000
+                if (l >= 240) {
+                    if (((x + y) / 5) % 2 == 0) px[row + x] = 0xFFFF2D55.toInt()
+                } else if (l <= 6) {
+                    px[row + x] = 0xFF0A84FF.toInt()
+                }
+            }
+        }
+        b.setPixels(px, 0, w, 0, 0, w, h)
+    }
+
+    private fun showLiveHint(text: String) = runOnUiThread {
+        liveHint.text = text
+        liveHint.visibility = View.VISIBLE
+        liveImg.setImageDrawable(null)
+        histView.visibility = View.INVISIBLE
+    }
+
+    /** Live view chỉ chạy khi: bật công tắc + đang ở tab Chụp + app đang mở. */
+    private fun syncLive() {
+        worker?.liveOn = liveEnabled && currentTab == 0 && resumed
+    }
+
+    private fun pressShutter() {
+        val w = worker
+        if (w == null || !w.isAlive) {
+            toast("Chưa kết nối máy ảnh")
+            return
+        }
+        if (Store.eventId(this).isEmpty()) toast("Chưa chọn sự kiện: ảnh sẽ chỉ lưu trên điện thoại")
+        w.shootRequested = true
+    }
+
+    private fun fmtShutter(v: Int): String {
+        if (v == 0) return "--"
+        if (v == -1) return "BULB"
+        val num = v ushr 16
+        val den = v and 0xFFFF
+        if (den == 0) return "--"
+        return if (num == 1) "1/$den" else if (den == 1) "$num\"" else "%.1f\"".format(num.toDouble() / den)
+    }
+
+    private fun fmtProp(code: Int, v: Int): String = when (code) {
+        PtpCamera.DPC_APERTURE -> if ((v and 0xFFFF) > 0) "F%.1f".format((v and 0xFFFF) / 100.0) else "--"
+        PtpCamera.DPC_SONY_SHUTTER -> fmtShutter(v)
+        PtpCamera.DPC_SONY_ISO -> { val x = v and 0xFFFFFF; if (x == 0xFFFFFF) "ISO AUTO" else "ISO $x" }
+        PtpCamera.DPC_EXPOSURE_BIAS -> "EV %+.1f".format((v and 0xFFFF).toShort() / 1000.0)
+        else -> v.toString()
+    }
+
+    private fun propTitle(code: Int): String = when (code) {
+        PtpCamera.DPC_APERTURE -> "Khẩu độ"
+        PtpCamera.DPC_SONY_SHUTTER -> "Tốc độ màn trập"
+        PtpCamera.DPC_SONY_ISO -> "ISO"
+        PtpCamera.DPC_EXPOSURE_BIAS -> "Bù sáng (EV)"
+        else -> "Thông số"
+    }
+
+    private fun showInfo(m: Map<Int, SonyProps.Prop>) {
+        latestProps = m
+        val mode = when ((m[PtpCamera.DPC_EXPOSURE_MODE]?.cur ?: 0) and 0xFFFF) { 1 -> "M"; 2 -> "P"; 3 -> "A"; 4 -> "S"; else -> "" }
+        infoMode.text = mode
+        infoMode.visibility = if (mode.isEmpty()) View.GONE else View.VISIBLE
+        for ((code, tv) in infoViews) {
+            tv.text = m[code]?.let { fmtProp(code, it.cur) } ?: "--"
+        }
+    }
+
+    /** Chạm vào một ô thông số: hiện danh sách giá trị máy ảnh cho phép để chọn. */
+    private fun pickProp(code: Int) {
+        val pr = latestProps[code]
+        val w = worker
+        if (w == null || !w.isAlive || pr == null || pr.allowed.isEmpty() || !pr.writable) {
+            toast("Chưa đổi được thông số này. Hãy kiểm tra đã kết nối máy ảnh và núm chế độ (M/A/S/P) cho phép chỉnh.")
+            return
+        }
+        val items = Array<CharSequence>(pr.allowed.size) { fmtProp(code, pr.allowed[it]) }
+        val cur = pr.allowed.indexOf(pr.cur)
+        AlertDialog.Builder(this)
+            .setTitle(propTitle(code))
+            .setSingleChoiceItems(items, cur) { d, which ->
+                w.requestSet(code, pr.allowed[which], pr.type)
+                d.dismiss()
+            }
+            .setNegativeButton("Đóng", null)
+            .show()
+    }
+
     private fun buildUi(): View {
         pages.clear(); tabIcons.clear(); tabTexts.clear()
 
@@ -337,6 +801,10 @@ class MainActivity : Activity() {
         (heroRow.getChildAt(1).layoutParams as LinearLayout.LayoutParams).leftMargin = dp(8)
         hero.addView(heroRow)
         shoot.addView(hero, cardParams())
+
+        shoot.addView(buildLiveCard(), cardParams())
+        shoot.addView(buildReviewCard(), cardParams())
+        shoot.addView(buildPresetCard(), cardParams())
 
         val camCard = card()
         camCard.addView(caption("Máy ảnh"))
@@ -405,32 +873,7 @@ class MainActivity : Activity() {
         // ================= Trang 3: CÀI ĐẶT =================
         val set = LinearLayout(this)
         set.orientation = LinearLayout.VERTICAL
-        set.addView(header("Cài đặt", "Tuỳ chỉnh ảnh & kết nối"))
-
-        val optCard = card()
-        optCard.addView(caption("Ảnh gửi khách"))
-        val presetLabel = label(13f, false, col(R.color.muted))
-        presetLabel.text = "Preset màu"
-        optCard.addView(presetLabel)
-        val spinner = Spinner(this)
-        spinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, ImageProc.PRESETS.map { it.name })
-        spinner.setSelection((Store.get(this, "preset").toIntOrNull() ?: 1).coerceIn(0, ImageProc.PRESETS.size - 1))
-        spinner.background = shape(col(R.color.field), 12, col(R.color.line))
-        spinner.setPadding(dp(8), 0, dp(8), 0)
-        spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                Store.put(this@MainActivity, "preset" to position.toString())
-            }
-            override fun onNothingSelected(parent: AdapterView<*>?) {}
-        }
-        optCard.addView(spinner, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(6) })
-        val auto = CheckBox(this)
-        auto.text = "Tự cân sáng"
-        auto.setTextColor(col(R.color.text))
-        auto.isChecked = Store.get(this, "auto") != "0"
-        auto.setOnCheckedChangeListener { _, checked -> Store.put(this@MainActivity, "auto" to if (checked) "1" else "0") }
-        optCard.addView(auto, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
-        set.addView(optCard, cardParams())
+        set.addView(header("Cài đặt", "Tài khoản & máy chủ"))
 
         val accCard = card()
         accCard.addView(caption("Kết nối"))
@@ -498,6 +941,7 @@ class MainActivity : Activity() {
             tabIcons[idx].alpha = if (idx == i) 1f else 0.55f
         }
         if (i == 1) loadGrid()
+        if (::liveSwitch.isInitialized) syncLive()
     }
 
     /** Lưới ảnh đã chụp (JPG gốc trên điện thoại) của sự kiện hiện tại. */
@@ -511,18 +955,14 @@ class MainActivity : Activity() {
                     .sortedByDescending { it.lastModified() }
                     .take(60)
             val thumbs = files.mapNotNull { f ->
-                val b = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeFile(f.path, b)
-                if (b.outWidth <= 0) return@mapNotNull null
-                var sample = 1
-                while (b.outWidth / (sample * 2) >= size * 2) sample *= 2
-                val bmp = BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = sample })
+                val bmp = PhotoViewer.decode(f, size * 2)
                 if (bmp == null) null else f to bmp
             }
             runOnUiThread {
+                gridFiles = thumbs.map { it.first }
                 grid.removeAllViews()
                 gridEmpty.visibility = if (thumbs.isEmpty()) View.VISIBLE else View.GONE
-                for ((f, bmp) in thumbs) {
+                thumbs.forEachIndexed { index, (f, bmp) ->
                     val iv = ImageView(this)
                     iv.setImageBitmap(bmp)
                     iv.scaleType = ImageView.ScaleType.CENTER_CROP
@@ -532,7 +972,7 @@ class MainActivity : Activity() {
                             outline.setRoundRect(0, 0, view.width, view.height, dp(10).toFloat())
                         }
                     }
-                    iv.setOnClickListener { showFull(f) }
+                    iv.setOnClickListener { PhotoViewer(this, gridFiles, index).show() }
                     val lp = GridLayout.LayoutParams()
                     lp.width = size
                     lp.height = size
@@ -541,14 +981,6 @@ class MainActivity : Activity() {
                 }
             }
         }.start()
-    }
-
-    private fun showFull(f: File) {
-        val bmp = BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = 4 }) ?: return
-        val iv = ImageView(this)
-        iv.setImageBitmap(bmp)
-        iv.adjustViewBounds = true
-        AlertDialog.Builder(this).setView(iv).setPositiveButton("Đóng", null).show()
     }
 
     private fun refreshStats() {
@@ -815,5 +1247,94 @@ class MainActivity : Activity() {
             }
             .setNegativeButton("Đóng", null)
             .show()
+    }
+}
+
+/** Biểu đồ histogram nhỏ vẽ đè lên live view. Chạm vào để đổi giữa Sáng (luma) và RGB. */
+class HistogramView(ctx: Context) : View(ctx) {
+    companion object { const val BINS = 64 }
+
+    private var luma = IntArray(BINS)
+    private var r = IntArray(BINS)
+    private var g = IntArray(BINS)
+    private var b = IntArray(BINS)
+    private var rgbMode = false
+    private val bg = Paint().apply { color = 0x88000000.toInt() }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xCCFFFFFF.toInt(); textSize = 22f }
+
+    init {
+        setOnClickListener { rgbMode = !rgbMode; invalidate() }
+    }
+
+    /** Tính histogram từ ảnh live view (lấy mẫu thu nhỏ cho nhẹ). */
+    fun compute(bmp: Bitmap) {
+        val small = Bitmap.createScaledBitmap(bmp, 128, 72, false)
+        val px = IntArray(128 * 72)
+        small.getPixels(px, 0, 128, 0, 0, 128, 72)
+        if (small !== bmp) small.recycle()
+        val l = IntArray(BINS); val rr = IntArray(BINS); val gg = IntArray(BINS); val bb = IntArray(BINS)
+        for (p in px) {
+            val R = (p shr 16) and 0xff; val G = (p shr 8) and 0xff; val B = p and 0xff
+            rr[R * BINS / 256]++; gg[G * BINS / 256]++; bb[B * BINS / 256]++
+            l[((0.299 * R + 0.587 * G + 0.114 * B).toInt().coerceIn(0, 255)) * BINS / 256]++
+        }
+        luma = l; r = rr; g = gg; b = bb
+    }
+
+    private fun drawBins(c: Canvas, bins: IntArray, color: Int, peak: Float, w: Float, h: Float) {
+        fill.color = color
+        val bw = w / BINS
+        for (i in 0 until BINS) {
+            val v = (bins[i] / peak).coerceAtMost(1f)
+            if (v > 0f) c.drawRect(i * bw, h - v * (h - 4f), (i + 1) * bw, h, fill)
+        }
+    }
+
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        c.drawRoundRect(0f, 0f, w, h, 10f, 10f, bg)
+        fun peakOf(a: IntArray) = (a.drop(1).dropLast(1).maxOrNull() ?: 1).coerceAtLeast(1).toFloat()
+        if (rgbMode) {
+            val pk = maxOf(peakOf(r), peakOf(g), peakOf(b))
+            drawBins(c, r, 0x88FF3B30.toInt(), pk, w, h)
+            drawBins(c, g, 0x8834C759.toInt(), pk, w, h)
+            drawBins(c, b, 0x880A84FF.toInt(), pk, w, h)
+        } else {
+            drawBins(c, luma, 0xCCFFFFFF.toInt(), peakOf(luma), w, h)
+        }
+        c.drawText(if (rgbMode) "RGB" else "Y", 8f, 22f, label)
+    }
+}
+
+/** Lưới bố cục vẽ đè lên live view. */
+class GridOverlay(ctx: Context) : View(ctx) {
+    companion object { val MODES = listOf("Tắt", "1/3", "1/3 + chéo", "Tâm") }
+
+    var mode = 0
+        set(v) { field = v; invalidate() }
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xAAFFFFFF.toInt()
+        strokeWidth = 2f
+    }
+
+    override fun onDraw(c: Canvas) {
+        if (mode == 0) return
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (mode == 3) {
+            c.drawLine(w / 2, 0f, w / 2, h, p)
+            c.drawLine(0f, h / 2, w, h / 2, p)
+            return
+        }
+        for (i in 1..2) {
+            c.drawLine(w * i / 3, 0f, w * i / 3, h, p)
+            c.drawLine(0f, h * i / 3, w, h * i / 3, p)
+        }
+        if (mode == 2) {
+            c.drawLine(0f, 0f, w, h, p)
+            c.drawLine(w, 0f, 0f, h, p)
+        }
     }
 }

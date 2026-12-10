@@ -18,7 +18,10 @@ object ImageProc {
         val exposure: Float,
         val contrast: Float,
         val saturation: Float,
-        val warmth: Float
+        val warmth: Float,
+        val lut: Lut? = null,
+        /** Tên file nếu là preset do người dùng import (null = preset có sẵn). */
+        val file: String? = null
     )
 
     val PRESETS = listOf(
@@ -61,8 +64,62 @@ object ImageProc {
         paint.colorFilter = ColorMatrixColorFilter(colorMatrix(preset, gain))
         Canvas(out).drawBitmap(sized, 0f, 0f, paint)
         sized.recycle()
+        preset.lut?.let { applyLut(out, it) }
         FileOutputStream(dst).use { out.compress(Bitmap.CompressFormat.JPEG, 88, it) }
         out.recycle()
+    }
+
+    /** Áp LUT 3D (nội suy tam tuyến) lên ảnh. */
+    private fun applyLut(bmp: Bitmap, lut: Lut) {
+        val w = bmp.width
+        val h = bmp.height
+        val px = IntArray(w * h)
+        bmp.getPixels(px, 0, w, 0, 0, w, h)
+        val n = lut.size
+        val d = lut.data
+        val sc = (n - 1) / 255f
+        val dr = 3
+        val dg = 3 * n
+        val db = 3 * n * n
+        for (i in px.indices) {
+            val p = px[i]
+            val r = ((p shr 16) and 0xff) * sc
+            val g = ((p shr 8) and 0xff) * sc
+            val b = (p and 0xff) * sc
+            val r0 = minOf(r.toInt(), n - 2)
+            val g0 = minOf(g.toInt(), n - 2)
+            val b0 = minOf(b.toInt(), n - 2)
+            val fr = r - r0
+            val fg = g - g0
+            val fb = b - b0
+            val base = ((b0 * n + g0) * n + r0) * 3
+            var o0 = 0f
+            var o1 = 0f
+            var o2 = 0f
+            for (c in 0..2) {
+                val c000 = d[base + c]
+                val c100 = d[base + dr + c]
+                val c010 = d[base + dg + c]
+                val c110 = d[base + dr + dg + c]
+                val c001 = d[base + db + c]
+                val c101 = d[base + db + dr + c]
+                val c011 = d[base + db + dg + c]
+                val c111 = d[base + db + dg + dr + c]
+                val x00 = c000 + (c100 - c000) * fr
+                val x10 = c010 + (c110 - c010) * fr
+                val x01 = c001 + (c101 - c001) * fr
+                val x11 = c011 + (c111 - c011) * fr
+                val y0 = x00 + (x10 - x00) * fg
+                val y1 = x01 + (x11 - x01) * fg
+                val v = y0 + (y1 - y0) * fb
+                when (c) { 0 -> o0 = v; 1 -> o1 = v; else -> o2 = v }
+            }
+            val ro = (o0 * 255f + 0.5f).toInt().coerceIn(0, 255)
+            val go = (o1 * 255f + 0.5f).toInt().coerceIn(0, 255)
+            val bo = (o2 * 255f + 0.5f).toInt().coerceIn(0, 255)
+            px[i] = (p and (0xff shl 24)) or (ro shl 16) or (go shl 8) or bo
+        }
+        bmp.setPixels(px, 0, w, 0, 0, w, h)
     }
 
     private fun colorMatrix(p: Preset, gain: Float): ColorMatrix {

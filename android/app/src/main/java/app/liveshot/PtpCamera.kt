@@ -32,7 +32,24 @@ class PtpCamera(private val conn: UsbDeviceConnection, private val intf: UsbInte
 
         const val OC_SONY_SDIO_CONNECT = 0x9201
         const val OC_SONY_GET_EXT_DEVICE_INFO = 0x9202
+        const val OC_SET_DEVICE_PROP_VALUE = 0x1016
+        const val OC_SONY_SET_CONTROL_A = 0x9205
+        const val OC_SONY_SET_CONTROL_B = 0x9207
         const val OC_SONY_GET_ALL_DEVICE_PROP_DATA = 0x9209
+
+        // Nút chụp từ xa của Sony: S1 = lấy nét (nửa nút), S2 = chụp. Giá trị 2 = nhấn, 1 = nhả.
+        const val DPC_SONY_S1 = 0xD2C1
+        const val DPC_SONY_S2 = 0xD2C2
+
+        // Thông số hiển thị
+        const val DPC_APERTURE = 0x5007
+        const val DPC_EXPOSURE_MODE = 0x500E
+        const val DPC_EXPOSURE_BIAS = 0x5010
+        const val DPC_SONY_SHUTTER = 0xD20D
+        const val DPC_SONY_ISO = 0xD21E
+
+        /** Handle "live view" đặc biệt của Sony. */
+        val SONY_LIVEVIEW_HANDLE: Int = 0xFFFFC002L.toInt()
 
         const val EC_OBJECT_ADDED = 0x4002
         const val EC_SONY_OBJECT_ADDED = 0xC201
@@ -104,11 +121,21 @@ class PtpCamera(private val conn: UsbDeviceConnection, private val intf: UsbInte
     }
 
     /** Gửi một lệnh PTP; nếu có pha dữ liệu thì ghi vào [sink]. */
-    fun call(code: Int, params: IntArray = IntArray(0), sink: OutputStream? = null): Response =
-        synchronized(lock) { callLocked(code, params, sink) }
+    fun call(code: Int, params: IntArray = IntArray(0), sink: OutputStream? = null, outData: ByteArray? = null): Response =
+        synchronized(lock) { callLocked(code, params, sink, outData) }
 
-    private fun callLocked(code: Int, params: IntArray, sink: OutputStream?): Response {
+    private fun callLocked(code: Int, params: IntArray, sink: OutputStream?, outData: ByteArray?): Response {
         sendCommand(code, params)
+        if (outData != null) { // pha dữ liệu gửi đi (host -> máy ảnh)
+            val len = 12 + outData.size
+            val d = ByteBuffer.allocate(len).order(ByteOrder.LITTLE_ENDIAN)
+            d.putInt(len)
+            d.putShort(2) // data block
+            d.putShort(code.toShort())
+            d.putInt(transactionId)
+            d.put(outData)
+            writeAll(d.array())
+        }
         while (true) {
             var n = readPacket()
             if (n < 12) throw PtpException("Gói tin từ máy ảnh quá ngắn")
@@ -185,6 +212,70 @@ class PtpCamera(private val conn: UsbDeviceConnection, private val intf: UsbInte
         }
     }
 
+    /** Đọc toàn bộ thuộc tính hiện tại (ISO, khẩu độ, tốc độ, số ảnh chờ…) kèm danh sách giá trị cho phép. */
+    fun readProps(): Map<Int, SonyProps.Prop>? {
+        val out = ByteArrayOutputStream()
+        val r = call(OC_SONY_GET_ALL_DEVICE_PROP_DATA, IntArray(0), out)
+        if (r.code != OK) return null
+        val bytes = out.toByteArray()
+        val m = HashMap<Int, SonyProps.Prop>(SonyProps.parseFull(bytes))
+        // Phòng hờ: luôn có số ảnh chờ trong bộ nhớ máy, kể cả khi parse đầy đủ bị lệch.
+        if (!m.containsKey(DPC_SONY_OBJECT_IN_MEMORY)) {
+            val n = try { SonyProps.find(bytes, DPC_SONY_OBJECT_IN_MEMORY) } catch (e: Exception) { null }
+            if (n != null) m[DPC_SONY_OBJECT_IN_MEMORY] = SonyProps.Prop(6, false, n, emptyList())
+        }
+        return m
+    }
+
+    /** Đổi một thông số của máy ảnh (ISO, khẩu độ, tốc độ, EV…). */
+    fun setProp(prop: Int, value: Int, type: Int) {
+        val sz = when (type) { 1, 2 -> 1; 3, 4 -> 2; else -> 4 }
+        val bb = ByteBuffer.allocate(sz).order(ByteOrder.LITTLE_ENDIAN)
+        when (sz) { 1 -> bb.put(value.toByte()); 2 -> bb.putShort(value.toShort()); else -> bb.putInt(value) }
+        val data = bb.array()
+        val r = call(OC_SONY_SET_CONTROL_A, intArrayOf(prop), null, data)
+        if (r.code == OK) return
+        val r2 = call(OC_SET_DEVICE_PROP_VALUE, intArrayOf(prop), null, data)
+        if (r2.code != OK) throw PtpException("Máy ảnh từ chối đổi thông số (0x%04X / 0x%04X)".format(r.code, r2.code))
+    }
+
+    private fun setControlU16(prop: Int, value: Int) {
+        val data = ByteBuffer.allocate(2).order(ByteOrder.LITTLE_ENDIAN).putShort(value.toShort()).array()
+        val r = call(OC_SONY_SET_CONTROL_B, intArrayOf(prop), null, data)
+        if (r.code != OK) throw PtpException("Lệnh điều khiển 0x%04X lỗi 0x%04X".format(prop, r.code))
+    }
+
+    /** Bấm nút chụp từ xa: nửa nút (lấy nét) rồi nhấn hết. */
+    fun shoot() {
+        setControlU16(DPC_SONY_S1, 2)
+        try {
+            Thread.sleep(700)
+            setControlU16(DPC_SONY_S2, 2)
+            Thread.sleep(120)
+            setControlU16(DPC_SONY_S2, 1)
+        } finally {
+            setControlU16(DPC_SONY_S1, 1)
+        }
+    }
+
+    /** Lấy một khung hình live view (JPEG). null nếu máy chưa trả hình. */
+    fun liveViewFrame(): ByteArray? {
+        val out = ByteArrayOutputStream(160 * 1024)
+        val r = call(OC_GET_OBJECT, intArrayOf(SONY_LIVEVIEW_HANDLE), out)
+        if (r.code != OK) return null
+        val d = out.toByteArray()
+        var start = -1
+        for (i in 0 until d.size - 2) {
+            if (d[i] == 0xFF.toByte() && d[i + 1] == 0xD8.toByte() && d[i + 2] == 0xFF.toByte()) { start = i; break }
+        }
+        if (start < 0) return null
+        var end = d.size
+        for (i in d.size - 2 downTo start + 2) {
+            if (d[i] == 0xFF.toByte() && d[i + 1] == 0xD9.toByte()) { end = i + 2; break }
+        }
+        return d.copyOfRange(start, end)
+    }
+
     fun getObjectInfo(handle: Int): ObjInfo? {
         val out = ByteArrayOutputStream()
         val r = call(OC_GET_OBJECT_INFO, intArrayOf(handle), out)
@@ -248,6 +339,45 @@ object SonyProps {
         2 -> b.getShort(off).toInt() and 0xffff
         4 -> b.getInt(off)
         else -> 0
+    }
+
+    class Prop(val type: Int, val writable: Boolean, val cur: Int, val allowed: List<Int>)
+
+    /** Đọc mọi thuộc tính dạng số. Nếu gặp dữ liệu lạ giữa chừng thì trả về phần đã đọc được. */
+    fun parseFull(d: ByteArray): Map<Int, Prop> {
+        val res = HashMap<Int, Prop>()
+        if (d.size < 8) return res
+        val b = ByteBuffer.wrap(d).order(ByteOrder.LITTLE_ENDIAN)
+        var off = 8
+        try {
+            while (off + 6 <= d.size) {
+                val code = b.getShort(off).toInt() and 0xffff
+                val type = b.getShort(off + 2).toInt() and 0xffff
+                val writable = (d[off + 4].toInt() and 0xff) == 1
+                off += 6
+                off = skipValue(b, d, off, type) // mặc định
+                val scalar = type != 0xFFFF && (type and 0x4000) == 0 && size(type) in 1..4
+                val cur = if (scalar) readInt(b, off, type) else 0
+                off = skipValue(b, d, off, type) // hiện tại
+                val form = d[off].toInt() and 0xff
+                off += 1
+                val allowed = ArrayList<Int>()
+                if (form == 1) {
+                    repeat(3) { off = skipValue(b, d, off, type) }
+                } else if (form == 2) {
+                    val n = b.getShort(off).toInt() and 0xffff
+                    off += 2
+                    repeat(n) {
+                        if (scalar) allowed.add(readInt(b, off, type))
+                        off = skipValue(b, d, off, type)
+                    }
+                }
+                if (scalar) res[code] = Prop(type, writable, cur, allowed)
+            }
+        } catch (e: Exception) {
+            // giữ phần đã đọc được
+        }
+        return res
     }
 
     fun find(d: ByteArray, wanted: Int): Int? {
